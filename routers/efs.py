@@ -3,9 +3,10 @@
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 
-from models.efs_models import EfsRequest, EfsResponse, ElevationResult
+from models.efs_models import EfsRequest, EfsResponse, ElevationResult, EfsBr187ReportRequest
 from services.efs_calculator import run_efs_calcs
 from services.efs_report_service import generate_efs_report
+from services.efs_br187_report import generate_efs_br187_report
 
 router = APIRouter()
 
@@ -62,4 +63,22 @@ async def generate_efs_report_endpoint(data: EfsRequest):
         print(f"Error generating EFS report: {e}")
         raise HTTPException(
             status_code=500, detail=f"Failed to generate report: {str(e)}"
+        )
+
+
+@router.post("/br187-report")
+async def generate_efs_br187_report_endpoint(data: EfsBr187ReportRequest):
+    """Generate a house-styled BR 187 External Fire Spread Word section (.docx)."""
+    try:
+        doc_bytes = generate_efs_br187_report(data)
+        response = StreamingResponse(
+            doc_bytes,
+            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        )
+        response.headers["Content-Disposition"] = 'attachment; filename="EFS_BR187_Report.docx"'
+        return response
+    except Exception as e:
+        print(f"Error generating EFS BR 187 report: {e}")
+        raise HTTPException(
+            status_code=500, detail=f"Failed to generate BR 187 report: {str(e)}"
         )
