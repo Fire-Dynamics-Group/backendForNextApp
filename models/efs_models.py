@@ -1,5 +1,5 @@
 from pydantic import BaseModel
-from typing import List
+from typing import List, Optional
 
 
 class Elevation(BaseModel):
@@ -30,3 +30,20 @@ class ElevationResult(BaseModel):
 
 class EfsResponse(BaseModel):
     elevations: List[ElevationResult]
+
+
+class EfsBr187ElevationIn(BaseModel):
+    label: str
+    narrative: str = ""
+    assumption: str = ""
+    has_protection: bool = False
+    image_b64: Optional[str] = None
+
+
+class EfsBr187ReportRequest(BaseModel):
+    project_name: str = "External Fire Spread Assessment"
+    fire_resistance: str = "60/15 minutes"
+    overview_text: str = ""
+    overview_image_b64: Optional[str] = None
+    elevations: List[EfsBr187ElevationIn] = []
+    figure_start: int = 1
