@@ -21,6 +21,7 @@ from models.efs_models import EfsBr187ReportRequest
 TEMPLATE_PATH = (
     Path(__file__).resolve().parent.parent / "templates" / "structural_fire_report_template.docx"
 )
+ASSETS_DIR = Path(__file__).resolve().parent.parent / "templates" / "assets" / "efs"
 
 DEFAULT_OVERVIEW_INTRO = (
     "The external fire spread design has been carried out using the radiation intensity "
@@ -90,8 +91,44 @@ def append_external_fire_spread_section(
     _add_styled_paragraph(doc, "External Fire Spread", "Numbered Heading")
     _add_styled_paragraph(doc, "Space Separation - Overview", "Numbered Sub-Heading")
 
+    rad_img_path = ASSETS_DIR / "br187_radiation_intensity.png"
+    vf_diag_path = ASSETS_DIR / "br187_view_factor_diagram.png"
+    vf_eq_path = ASSETS_DIR / "br187_view_factor_equation.png"
+    has_rad = rad_img_path.exists()
+    has_vf = vf_diag_path.exists() and vf_eq_path.exists()
+
     intro = (data.overview_text or "").strip() or DEFAULT_OVERVIEW_INTRO
+    if not (data.overview_text or "").strip() and has_rad and has_vf:
+        intro = (
+            f"{intro} The equations to calculate the radiation intensity and the view factor "
+            f"are shown in Figure {fig_num} and Figure {fig_num + 1}."
+        )
     _add_styled_paragraph(doc, intro, "Numbered Text")
+
+    if has_rad:
+        _add_figure(
+            doc,
+            rad_img_path.read_bytes(),
+            f"Figure {fig_num}: Radiation Intensity Calculation as Described in BR 187",
+            width_inches=4.2,
+        )
+        fig_num += 1
+
+    if has_vf:
+        p_diag = doc.add_paragraph()
+        try:
+            p_diag.style = "Image / Figure"
+        except KeyError:
+            pass
+        p_diag.add_run().add_picture(BytesIO(vf_diag_path.read_bytes()), width=Inches(4.2))
+        _add_figure(
+            doc,
+            vf_eq_path.read_bytes(),
+            f"Figure {fig_num}: View Factor Calculation as Described in BR 187",
+            width_inches=3.4,
+        )
+        fig_num += 1
+
     _add_styled_paragraph(
         doc,
         DEFAULT_COMPARTMENT_NOTE.format(fire_resistance=fire_res),

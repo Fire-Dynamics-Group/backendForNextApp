@@ -51,13 +51,15 @@ def test_generate_efs_br187_report_builds_house_styled_docx():
     assert "Office compartment assessed at warehouse radiation intensity." in texts
 
     captions = [p.text for p in doc.paragraphs if p.style.name == "Caption"]
-    assert captions[0] == "Figure 1: Site Plan with Notional Boundary Lines"
-    assert "Requires Protection (Blue)" not in captions[1]
-    assert captions[1].startswith("Figure 2: Diagram of the North-West Elevation")
-    assert "Requires Protection (Blue)" in captions[2]
-    assert captions[2].startswith("Figure 3: Diagram of the South-East Elevation")
+    assert captions[0] == "Figure 1: Radiation Intensity Calculation as Described in BR 187"
+    assert captions[1] == "Figure 2: View Factor Calculation as Described in BR 187"
+    assert captions[2] == "Figure 3: Site Plan with Notional Boundary Lines"
+    assert "Requires Protection (Blue)" not in captions[3]
+    assert captions[3].startswith("Figure 4: Diagram of the North-West Elevation")
+    assert "Requires Protection (Blue)" in captions[4]
+    assert captions[4].startswith("Figure 5: Diagram of the South-East Elevation")
 
-    assert len(doc.inline_shapes) == 3
+    assert len(doc.inline_shapes) == 6
 
 
 def test_append_external_fire_spread_section_supports_figure_start_for_full_report():
@@ -70,7 +72,9 @@ def test_append_external_fire_spread_section_supports_figure_start_for_full_repo
         figure_start=4,
     )
     next_fig = append_external_fire_spread_section(doc, req)
-    assert next_fig == 6
+    assert next_fig == 8
     captions = [p.text for p in doc.paragraphs if p.text.startswith("Figure ")]
-    assert captions[0].startswith("Figure 4:")
-    assert captions[1].startswith("Figure 5:")
+    assert captions[0].startswith("Figure 4: Radiation Intensity")
+    assert captions[1].startswith("Figure 5: View Factor")
+    assert captions[2].startswith("Figure 6: Site Plan")
+    assert captions[3].startswith("Figure 7: Diagram of the North")
