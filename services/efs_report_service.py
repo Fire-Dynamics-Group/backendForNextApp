@@ -1,7 +1,7 @@
 """Generate EFS Word report using python-docx (plain document)."""
 
 from io import BytesIO
-from typing import List
+from typing import List, Optional
 
 from docx import Document
 from docx.shared import Pt, Inches
@@ -32,8 +32,14 @@ def generate_efs_report(
     has_suppression_list: List[bool],
     is_commercial: bool = True,
     building_fire_resistance_period: int = 60,
+    unprotected_areas: Optional[List[Optional[float]]] = None,
 ) -> BytesIO:
-    """Generate an EFS Word report and return as BytesIO stream."""
+    """Generate an EFS Word report and return as BytesIO stream.
+
+    ``height_list`` and ``width_list`` are enclosing rectangles.
+    ``unprotected_areas`` is parallel to those lists. ``None`` keeps the
+    historical unprotected area of height × width, matching /efs/calculate.
+    """
 
     rows_data = []
     elevation_obj = []
@@ -44,8 +50,9 @@ def generate_efs_report(
         boundary_dist = boundary_dist_list[idx]
         has_suppression = has_suppression_list[idx]
 
+        unprotected_area = None if unprotected_areas is None else unprotected_areas[idx]
         percentage, actual_percentage, actual_area, allowable_area, actual_allowable_area, area, bre_height, bre_width = run_single_calc(
-            height, width, boundary_dist, has_suppression, is_commercial
+            height, width, boundary_dist, has_suppression, is_commercial, unprotected_area
         )
 
         if boundary_dist < 1:

@@ -1,4 +1,4 @@
-"""Contract tests for POST /efs/calculate.
+"""Contract tests for POST /efs/calculate and POST /efs/report.
 
 Legacy requests send only the fields the handler uses today: boundary
 distance, width, height, and suppression. That response is pinned to the
@@ -8,11 +8,13 @@ A non-empty ``regions`` list is unprotected rectangles on that elevation
 (the pieces upload-canvas already names start / end / base / top). The
 enclosing rectangle is their bounding box, and the unprotected area is the
 union of the pieces. Elevation width and height are not the rectangle when
-regions are present.
+regions are present. The Word report uses that same geometry.
 """
 
 import json
+from io import BytesIO
 
+import docx
 from fastapi.testclient import TestClient
 
 import main
@@ -222,6 +224,126 @@ def test_post_efs_calculate_empty_regions_matches_legacy():
     legacy = json.loads(LEGACY_BODY)["elevations"][0]
     assert response.status_code == 200
     assert response.json() == {"elevations": [legacy]}
+
+
+# Visible Word output for LEGACY_REQUEST before regions were applied to
+# /efs/report. python-docx bytes are stable for this builder, but the pin is
+# the text a reader sees.
+LEGACY_REPORT_PARAGRAPHS = [
+    "External Fire Spread Assessment",
+    "Building type: Commercial",
+    "Results",
+    "Commentary",
+    (
+        "The results of the external fire spread assessment show that elevation 1 "
+        "should be designed to achieve 76.0% fire resistance to prevent external "
+        "fire spread across the site boundary. Specifically, this elevation should "
+        "be designed to achieve a fire resistance period of 60 minutes integrity "
+        "and 15 minutes insulation. The remainder of these elevations are not "
+        "required to be designed to achieve fire resistance."
+    ),
+    (
+        "Given that the distance to the relevant boundary on elevation 2 is less "
+        "than 1m, the whole elevation should be designed to achieve a fire "
+        "resistance period of 60 minutes integrity and 60 minutes insulation. It "
+        "is permitted to have some small areas of the elevation which do not meet "
+        "this requirement as long as their size and spacing is as per Diagram "
+        "13.5 of AD-B (extracted below)."
+    ),
+]
+LEGACY_REPORT_ROWS = [
+    [
+        "Elevation", "Boundary\nDist (m)", "ER Width\n(m)", "ER Height\n(m)",
+        "BRE Width\n(m)", "BRE Height\n(m)", "BRE %\nUnprotected",
+        "Allowable\nArea (m²)", "Actual\nArea (m²)",
+        "Actual Allowable\nArea (m²)", "Actual %\nUnprotected",
+    ],
+    ["1", "5.0", "20.0", "9.0", "21", "9", "22.5%", "42.5", "180.0", "137.5", "76.0%"],
+    ["2", "<1", "-", "-", "-", "-", "0%", "-", "-", "-", "-"],
+]
+
+REGIONS_REQUEST = {
+    "is_commercial": True,
+    "elevations": [
+        {
+            "boundary_distance": 5,
+            "width": 30,
+            "height": 20,
+            "has_suppression": False,
+            "regions": [
+                {"start": 0, "end": 20, "base": 0, "top": 6, "width": 20, "height": 6},
+                {"start": 0, "end": 20, "base": 7, "top": 9, "width": 20, "height": 2},
+            ],
+        }
+    ],
+}
+
+
+def _report_visible(content: bytes):
+    document = docx.Document(BytesIO(content))
+    paragraphs = [p.text for p in document.paragraphs if p.text.strip()]
+    rows = [
+        [cell.text for cell in row.cells]
+        for table in document.tables
+        for row in table.rows
+    ]
+    return paragraphs, rows
+
+
+def test_post_efs_report_without_regions_matches_current_output():
+    response = client.post("/efs/report", json=LEGACY_REQUEST)
+    assert response.status_code == 200
+    assert response.headers["content-disposition"] == 'attachment; filename="EFS_Report.docx"'
+    paragraphs, rows = _report_visible(response.content)
+    assert paragraphs == LEGACY_REPORT_PARAGRAPHS
+    assert rows == LEGACY_REPORT_ROWS
+
+    empty = client.post("/efs/report", json={
+        "is_commercial": True,
+        "elevations": [
+            {
+                "boundary_distance": 5,
+                "width": 20,
+                "height": 9,
+                "has_suppression": False,
+                "regions": [],
+            }
+        ],
+    })
+    single = client.post("/efs/report", json={
+        "is_commercial": True,
+        "elevations": [
+            {
+                "boundary_distance": 5,
+                "width": 20,
+                "height": 9,
+                "has_suppression": False,
+            }
+        ],
+    })
+    assert empty.status_code == 200
+    assert _report_visible(empty.content) == _report_visible(single.content)
+
+
+def test_post_efs_report_regions_match_calculate():
+    """The Word table uses the same enclosing rectangle, unprotected area,
+    percentage, and boundary distance as POST /efs/calculate.
+    """
+    calculated = client.post("/efs/calculate", json=REGIONS_REQUEST)
+    report = client.post("/efs/report", json=REGIONS_REQUEST)
+    assert calculated.status_code == 200
+    assert report.status_code == 200
+    elevation = calculated.json()["elevations"][0]
+    paragraphs, rows = _report_visible(report.content)
+    assert len(rows) == 2
+    data = rows[1]
+    assert data[1] == elevation["boundary_distance"]
+    assert data[2] == elevation["er_width"]
+    assert data[3] == elevation["er_height"]
+    assert data[6] == elevation["bre_percentage"]
+    assert data[8] == elevation["actual_area"]
+    assert data[10] == elevation["actual_percentage"]
+    assert elevation["actual_percentage"] in paragraphs[4]
 
 
 def test_post_efs_calculate_rejects_non_positive_region():
