@@ -1,5 +1,30 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 from typing import List, Optional
+
+
+class UnprotectedRegion(BaseModel):
+    """One unprotected rectangle on an elevation, in metres.
+
+    The origin is the left-hand base of the elevation. ``start`` and ``end``
+    run along the facade; ``base`` and ``top`` run upward. upload-canvas also
+    sends ``width`` and ``height`` on each piece (end − start and top − base).
+    Those echoes are accepted and are not used: the rectangle is start/end/base/top.
+    """
+
+    start: float
+    end: float
+    base: float
+    top: float
+    width: Optional[float] = None
+    height: Optional[float] = None
+
+    @model_validator(mode="after")
+    def _positive_span(self):
+        if not self.end > self.start:
+            raise ValueError("end must be greater than start")
+        if not self.top > self.base:
+            raise ValueError("top must be greater than base")
+        return self
 
 
 class Elevation(BaseModel):
@@ -7,6 +32,8 @@ class Elevation(BaseModel):
     height: float
     width: float
     has_suppression: bool = False
+    # Omitted or empty: width × height is the unprotected enclosing rectangle.
+    regions: Optional[List[UnprotectedRegion]] = None
 
 
 class EfsRequest(BaseModel):

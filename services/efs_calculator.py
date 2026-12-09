@@ -58,14 +58,70 @@ def interpolate(
     return first_col + diff * (second_col - first_col)
 
 
+def rectangle_for_regions(
+    pieces: List[Tuple[float, float, float, float]],
+) -> Tuple[float, float, float]:
+    """Enclosing rectangle and unprotected area for one elevation.
+
+    Each piece is ``(start, end, base, top)`` in metres. The enclosing
+    rectangle is the bounding box. The unprotected area is the union, so
+    overlapping pieces are counted once. Returns ``(height, width, area)``.
+    """
+    if not pieces:
+        raise ValueError("regions list is empty")
+
+    width = max(piece[1] for piece in pieces) - min(piece[0] for piece in pieces)
+    height = max(piece[3] for piece in pieces) - min(piece[2] for piece in pieces)
+    return height, width, _union_area(pieces)
+
+
+def _union_area(pieces: List[Tuple[float, float, float, float]]) -> float:
+    """Area of the union of axis-aligned pieces ``(start, end, base, top)``."""
+    xs = sorted({edge for piece in pieces for edge in (piece[0], piece[1])})
+    area = 0.0
+    for index in range(len(xs) - 1):
+        x0 = xs[index]
+        x1 = xs[index + 1]
+        if not x1 > x0:
+            continue
+        intervals = [
+            (piece[2], piece[3])
+            for piece in pieces
+            if piece[0] < x1 and piece[1] > x0
+        ]
+        intervals.sort()
+        y0 = None
+        y1 = None
+        for lo, hi in intervals:
+            if y0 is None:
+                y0 = lo
+                y1 = hi
+                continue
+            if lo > y1:
+                area += (x1 - x0) * (y1 - y0)
+                y0 = lo
+                y1 = hi
+            else:
+                y1 = max(y1, hi)
+        if y0 is not None:
+            area += (x1 - x0) * (y1 - y0)
+    return area
+
+
 def run_single_calc(
     height: float,
     width: float,
     boundary_dist: float,
     has_suppression: bool,
     is_commercial: bool = True,
+    unprotected_area: Optional[float] = None,
 ) -> Tuple[float, float, float, float, float, float, int, int]:
-    """Run BRE 135 calc for a single elevation. Returns same tuple as Python app."""
+    """Run BRE 135 calc for a single elevation. Returns same tuple as Python app.
+
+    ``height`` and ``width`` are the enclosing rectangle. When
+    ``unprotected_area`` is omitted the rectangle is treated as fully
+    unprotected, which is the historical width × height request.
+    """
     bre_height = return_bre_dimension(height)
     bre_width = return_bre_dimension(width)
 
@@ -110,7 +166,7 @@ def run_single_calc(
 
     area = bre_height * bre_width
     allowable_area = area * percentage / 100
-    actual_area = height * width
+    actual_area = height * width if unprotected_area is None else unprotected_area
     actual_allowable_area = round(actual_area - allowable_area, 1)
     actual_percentage = round(round(actual_allowable_area / actual_area, 2) * 100, 1)
 
@@ -132,8 +188,13 @@ def run_efs_calcs(
     boundary_dist_list: List[float],
     has_suppression_list: List[bool],
     is_commercial: bool = True,
+    unprotected_areas: Optional[List[Optional[float]]] = None,
 ) -> List[dict]:
-    """Run calcs for all elevations and return results as list of dicts."""
+    """Run calcs for all elevations and return results as list of dicts.
+
+    ``unprotected_areas`` is parallel to the other lists. ``None`` keeps the
+    historical actual area of height × width.
+    """
     results = []
 
     for idx in range(len(height_list)):
@@ -141,9 +202,10 @@ def run_efs_calcs(
         width = width_list[idx]
         boundary_dist = boundary_dist_list[idx]
         has_suppression = has_suppression_list[idx]
+        unprotected_area = None if unprotected_areas is None else unprotected_areas[idx]
 
         percentage, actual_percentage, actual_area, allowable_area, actual_allowable_area, area, bre_height, bre_width = run_single_calc(
-            height, width, boundary_dist, has_suppression, is_commercial
+            height, width, boundary_dist, has_suppression, is_commercial, unprotected_area
         )
 
         result = {
