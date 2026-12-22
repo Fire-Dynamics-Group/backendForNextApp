@@ -954,3 +954,53 @@ class TestFDSOutputValidation:
     def test_reac_spec_present(self):
         assert any("&REAC" in l for l in self.lines)
         assert any("&SPEC" in l for l in self.lines)
+
+
+class TestOrderedXbBounds:
+    """Issue #94: reversed draw direction must never produce inverted XB records."""
+
+    @staticmethod
+    def _parse_xb(line):
+        xb_raw = line.split("XB")[1].lstrip(" =").split("/")[0].split(", CTRL_ID")[0].split(", RGB")[0]
+        return [float(v.strip()) for v in xb_raw.split(",")[:6]]
+
+    def test_door_hole_drawn_right_to_left_has_ordered_xb(self):
+        from fds import add_door_holes_to_fds
+        elements = [
+            {"id": 1, "comments": "door", "points": [{"x": 5.0, "y": 2.0}, {"x": 4.0, "y": 2.0}]}
+        ]
+        lines = add_door_holes_to_fds(elements, z=0.0, wall_height=2.7, wall_thickness=0.2,
+                                      fds_array=[], door_roles={"1": "apartment"})
+        x1, x2, y1, y2, z1, z2 = self._parse_xb(lines[0])
+        assert x1 <= x2 and y1 <= y2 and z1 <= z2, f"Inverted XB: {lines[0]}"
+
+    def test_door_hole_drawn_top_to_bottom_has_ordered_xb(self):
+        from fds import add_door_holes_to_fds
+        elements = [
+            {"id": 2, "comments": "door", "points": [{"x": 3.0, "y": 6.0}, {"x": 3.0, "y": 5.0}]}
+        ]
+        lines = add_door_holes_to_fds(elements, z=0.0, wall_height=2.7, wall_thickness=0.2,
+                                      fds_array=[], door_roles={"2": "always_open"})
+        x1, x2, y1, y2, z1, z2 = self._parse_xb(lines[0])
+        assert x1 <= x2 and y1 <= y2 and z1 <= z2, f"Inverted XB: {lines[0]}"
+
+    def test_leakage_vent_drawn_reversed_has_ordered_xb(self):
+        from fds import generate_door_leakage_vents
+        door_x_rev = {"id": 3, "comments": "door", "points": [{"x": 5.0, "y": 2.0}, {"x": 4.0, "y": 2.0}]}
+        lines_x = generate_door_leakage_vents(door_x_rev, door_index=0, z=0.0)
+        vent_x = [l for l in lines_x if l.startswith("&VENT")][0]
+        x1, x2, y1, y2, z1, z2 = self._parse_xb(vent_x)
+        assert x1 <= x2 and y1 <= y2 and z1 <= z2, f"Inverted XB: {vent_x}"
+
+        door_y_rev = {"id": 4, "comments": "door", "points": [{"x": 3.0, "y": 6.0}, {"x": 3.0, "y": 5.0}]}
+        lines_y = generate_door_leakage_vents(door_y_rev, door_index=1, z=0.0)
+        vent_y = [l for l in lines_y if l.startswith("&VENT")][0]
+        x1, x2, y1, y2, z1, z2 = self._parse_xb(vent_y)
+        assert x1 <= x2 and y1 <= y2 and z1 <= z2, f"Inverted XB: {vent_y}"
+
+    def test_inlet_opening_drawn_reversed_has_ordered_xb(self):
+        from fds import create_inlet_opening
+        inlet = {"id": 5, "comments": "inlet", "points": [{"x": 5.0, "y": 2.0}, {"x": 4.0, "y": 2.0}]}
+        lines = create_inlet_opening(inlet, config={}, z=0.0, wall_height=2.7, wall_thickness=0.2)
+        x1, x2, y1, y2, z1, z2 = self._parse_xb(lines[0])
+        assert x1 <= x2 and y1 <= y2 and z1 <= z2, f"Inverted XB: {lines[0]}"

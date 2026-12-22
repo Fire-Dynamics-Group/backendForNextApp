@@ -22,6 +22,11 @@ mesh_name_obj = { # LATER: send in via api
     "stairMesh": "Stair Mesh"
 }
 
+def _xb(x1, x2, y1, y2, z1, z2):
+    """Format an FDS XB= string with each axis guaranteed min <= max."""
+    return f"{min(x1, x2)},{max(x1, x2)},{min(y1, y2)},{max(y1, y2)},{min(z1, z2)},{max(z1, z2)}"
+
+
 def sim_header(chid='model', sim_end_time=300):
     """Generate HEAD, TIME, DUMP, COMB lines."""
     return [
@@ -567,10 +572,10 @@ def add_door_holes_to_fds(elements, z, wall_height, wall_thickness, fds_array, d
         deltaY = abs(points[1]["y"] - points[0]["y"])
         z1 = z - 0.001  # offset from mesh ZMIN boundary
         z2 = z + door_height
-        x1 = min(points[0]["x"], points[0]["x"])
-        x2 = max(points[1]["x"], points[1]["x"])
-        y1 = min(points[0]["y"], points[0]["y"])
-        y2 = max(points[1]["y"], points[1]["y"])
+        x1 = min(points[0]["x"], points[1]["x"])
+        x2 = max(points[0]["x"], points[1]["x"])
+        y1 = min(points[0]["y"], points[1]["y"])
+        y2 = max(points[0]["y"], points[1]["y"])
         if deltaX < deltaY:
             x1 -= depth
             x2 += depth
@@ -584,7 +589,7 @@ def add_door_holes_to_fds(elements, z, wall_height, wall_thickness, fds_array, d
             ctrl_suffix = f", CTRL_ID='{ROLE_TO_CTRL_ID[role]}'"
 
         role_label = "Always Open" if role == "always_open" else (role.capitalize() if role else f"door{idx}")
-        fds_line = f"&HOLE ID='{role_label} Door Hole', XB ={x1},{x2},{y1},{y2},{z1},{z2}{ctrl_suffix}/"
+        fds_line = f"&HOLE ID='{role_label} Door Hole', XB ={_xb(x1, x2, y1, y2, z1, z2)}{ctrl_suffix}/"
         line_array.append(fds_line)
     return line_array
 
@@ -624,12 +629,14 @@ def generate_door_leakage_vents(door, door_index, z, door_height=2.1, cell_size=
     door_name = f"{prefix}_door{door_index}"
 
     # Single bottom vent on one face of the wall
+    x_min, x_max = min(x1, x2), max(x1, x2)
+    y_min, y_max = min(y1, y2), max(y1, y2)
     if x_delta > y_delta:
         # Door extends in X — vent on Y face
-        bottom_coords = f"{x1},{x2},{y1},{y1},{z1},{round(z1 + cell_size, 5)}"
+        bottom_coords = _xb(x_min, x_max, y_min, y_min, z1, round(z1 + cell_size, 5))
     else:
         # Door extends in Y — vent on X face
-        bottom_coords = f"{x1},{x1},{y1},{y2},{z1},{round(z1 + cell_size, 5)}"
+        bottom_coords = _xb(x_min, x_min, y_min, y_max, z1, round(z1 + cell_size, 5))
 
     vent_id = f"Door_{door_name}bottom vent 1"
 
@@ -1012,10 +1019,10 @@ def create_inlet_opening(inlet_element, config, z, wall_height, wall_thickness, 
     # HOLE cuts through the wall, centered on inlet midpoint
     if dx > dy:
         # Horizontal inlet: width along X, depth through wall in Y
-        hole_xb = f"{round(mid_x - half_w, 2)},{round(mid_x + half_w, 2)},{round(mid_y - 0.2, 2)},{round(mid_y + 0.2, 2)},{hole_z1},{hole_z2}"
+        hole_xb = _xb(round(mid_x - half_w, 2), round(mid_x + half_w, 2), round(mid_y - 0.2, 2), round(mid_y + 0.2, 2), hole_z1, hole_z2)
     else:
         # Vertical inlet: width along Y, depth through wall in X
-        hole_xb = f"{round(mid_x - 0.2, 2)},{round(mid_x + 0.2, 2)},{round(mid_y - half_w, 2)},{round(mid_y + half_w, 2)},{hole_z1},{hole_z2}"
+        hole_xb = _xb(round(mid_x - 0.2, 2), round(mid_x + 0.2, 2), round(mid_y - half_w, 2), round(mid_y + half_w, 2), hole_z1, hole_z2)
 
     return [f"&HOLE ID='Inlet Opening {inlet_number}', XB={hole_xb}/"]
 
