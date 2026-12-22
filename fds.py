@@ -355,6 +355,114 @@ def _snap_shaft_to_meshes(val, mesh_boundaries, threshold=0.5):
     return best
 
 
+def _compute_corridor_centroid(elements):
+    """Return (cx, cy) centroid of mesh (or obstruction) elements, or None."""
+    if not elements:
+        return None
+    ref = [el for el in elements if el.get("comments") == "mesh"]
+    if not ref:
+        ref = [el for el in elements if el.get("comments") == "obstruction"]
+    if not ref:
+        return None
+    xs = [p["x"] for el in ref for p in el.get("points", [])]
+    ys = [p["y"] for el in ref for p in el.get("points", [])]
+    if not xs or not ys:
+        return None
+    return (sum(xs) / len(xs), sum(ys) / len(ys))
+
+
+def compute_extract_shaft_bounds(extract_element, config, wall_thickness, elements=None):
+    """Compute shaft footprint, wall damper bounds, and hole depth bounds.
+
+    Respects both shaftWidth (centered on opening midpoint when set) and shaftDepth,
+    extends away from the corridor centroid by default (matching frontend computeShaftRect),
+    and honours config['flipDirection'].
+    """
+    points = extract_element["points"]
+    x1, y1 = points[0]["x"], points[0]["y"]
+    x2, y2 = points[1]["x"], points[1]["y"]
+
+    shaft_type = config.get("type", "natural")
+    shaft_width = config.get("shaftWidth", None)
+    shaft_depth = config.get("shaftDepth", 0.9)
+    flip_direction = bool(config.get("flipDirection", False))
+    wt_offset = wall_thickness if shaft_type == "mechanical" else 0
+
+    dx = abs(x2 - x1)
+    dy = abs(y2 - y1)
+    horizontal = dx > dy
+
+    centroid = _compute_corridor_centroid(elements)
+    direction = 1
+    if centroid is not None:
+        mid_x = (x1 + x2) / 2
+        mid_y = (y1 + y2) / 2
+        if horizontal:
+            if centroid[1] > mid_y:
+                direction = -1
+        else:
+            if centroid[0] > mid_x:
+                direction = -1
+    if flip_direction:
+        direction = -direction
+
+    if horizontal:
+        if shaft_width is not None and shaft_width > 0:
+            mid_x = (x1 + x2) / 2
+            shaft_x1 = round(mid_x - shaft_width / 2, 2)
+            shaft_x2 = round(mid_x + shaft_width / 2, 2)
+        else:
+            shaft_x1 = round(min(x1, x2), 2)
+            shaft_x2 = round(max(x1, x2), 2)
+
+        if direction > 0:
+            shaft_y1 = round(y1 + wt_offset, 2)
+            shaft_y2 = round(y1 + wt_offset + shaft_depth, 2)
+            wall_y1, wall_y2 = round(y1, 2), round(y1 + wall_thickness, 2)
+            hole_perp1, hole_perp2 = round(y1 - 0.2, 2), round(y1 + wall_thickness + 0.2, 2)
+        else:
+            shaft_y1 = round(y1 - wt_offset - shaft_depth, 2)
+            shaft_y2 = round(y1 - wt_offset, 2)
+            wall_y1, wall_y2 = round(y1 - wall_thickness, 2), round(y1, 2)
+            hole_perp1, hole_perp2 = round(y1 - wall_thickness - 0.2, 2), round(y1 + 0.2, 2)
+        wall_x1, wall_x2 = shaft_x1, shaft_x2
+    else:
+        if shaft_width is not None and shaft_width > 0:
+            mid_y = (y1 + y2) / 2
+            shaft_y1 = round(mid_y - shaft_width / 2, 2)
+            shaft_y2 = round(mid_y + shaft_width / 2, 2)
+        else:
+            shaft_y1 = round(min(y1, y2), 2)
+            shaft_y2 = round(max(y1, y2), 2)
+
+        if direction > 0:
+            shaft_x1 = round(x1 + wt_offset, 2)
+            shaft_x2 = round(x1 + wt_offset + shaft_depth, 2)
+            wall_x1, wall_x2 = round(x1, 2), round(x1 + wall_thickness, 2)
+            hole_perp1, hole_perp2 = round(x1 - 0.2, 2), round(x1 + wall_thickness + 0.2, 2)
+        else:
+            shaft_x1 = round(x1 - wt_offset - shaft_depth, 2)
+            shaft_x2 = round(x1 - wt_offset, 2)
+            wall_x1, wall_x2 = round(x1 - wall_thickness, 2), round(x1, 2)
+            hole_perp1, hole_perp2 = round(x1 - wall_thickness - 0.2, 2), round(x1 + 0.2, 2)
+        wall_y1, wall_y2 = shaft_y1, shaft_y2
+
+    return {
+        "horizontal": horizontal,
+        "direction": direction,
+        "sx1": shaft_x1,
+        "sx2": shaft_x2,
+        "sy1": shaft_y1,
+        "sy2": shaft_y2,
+        "wall_x1": wall_x1,
+        "wall_x2": wall_x2,
+        "wall_y1": wall_y1,
+        "wall_y2": wall_y2,
+        "hole_perp1": hole_perp1,
+        "hole_perp2": hole_perp2,
+    }
+
+
 def trim_meshes_around_shafts(elements, extract_config, wall_thickness, cell_size=0.1):
     """Trim corridor mesh elements so they abut extract shafts instead of overlapping.
 
@@ -371,26 +479,8 @@ def trim_meshes_around_shafts(elements, extract_config, wall_thickness, cell_siz
     for extract in extracts:
         ext_id = str(extract.get("id", 0))
         config = extract_config.get(ext_id, {})
-        shaft_type = config.get("type", "natural")
-        shaft_depth = config.get("shaftDepth", 0.9)
-        wt_offset = wall_thickness if shaft_type == "mechanical" else 0
-
-        pts = extract["points"]
-        ex1, ey1 = pts[0]["x"], pts[0]["y"]
-        ex2, ey2 = pts[1]["x"], pts[1]["y"]
-        edx = abs(ex2 - ex1)
-        edy = abs(ey2 - ey1)
-
-        if edx > edy:
-            sx1 = round(min(ex1, ex2), 2)
-            sx2 = round(max(ex1, ex2), 2)
-            sy1 = round(ey1 + wt_offset, 2)
-            sy2 = round(ey1 + wt_offset + shaft_depth, 2)
-        else:
-            sx1 = round(ex1 + wt_offset, 2)
-            sx2 = round(ex1 + wt_offset + shaft_depth, 2)
-            sy1 = round(min(ey1, ey2), 2)
-            sy2 = round(max(ey1, ey2), 2)
+        bounds = compute_extract_shaft_bounds(extract, config, wall_thickness, elements=elements)
+        sx1, sx2, sy1, sy2 = bounds["sx1"], bounds["sx2"], bounds["sy1"], bounds["sy2"]
 
         # Trim any corridor mesh that partially overlaps the shaft footprint
         for mesh in meshes:
@@ -1297,21 +1387,13 @@ def generate_sprinkler_lines(elements, z, wall_height):
     return lines
 
 
-def create_extract_shaft(extract_element, config, z, wall_height, stair_enclosure_roof_z, wall_thickness, cell_size=0.1, extract_number=1):
+def create_extract_shaft(extract_element, config, z, wall_height, stair_enclosure_roof_z, wall_thickness, cell_size=0.1, extract_number=1, elements=None):
     """Generate FDS lines for an extract shaft.
 
     Mechanical: Crown Wharf pattern — fan SURF at ZMAX, damper OBSTs at corridor wall.
     Natural: OPEN vent at corridor level + OPEN at ZMAX.
     """
-    points = extract_element["points"]
-    x1 = points[0]["x"]
-    y1 = points[0]["y"]
-    x2 = points[1]["x"]
-    y2 = points[1]["y"]
-
     shaft_type = config.get("type", "natural")
-    shaft_width = config.get("shaftWidth", 0.9)
-    shaft_depth = config.get("shaftDepth", 0.9)
     flow_rate = config.get("flowRate", 3.0)
     activation = config.get("activation", "always_open")
     activation_time = config.get("activationTime", None)
@@ -1319,26 +1401,16 @@ def create_extract_shaft(extract_element, config, z, wall_height, stair_enclosur
     opening_base = config.get("openingBase", 0.9)  # Crown Wharf default: 0.9m above floor
     tau_v = config.get("tauV", None)
 
-    dx = abs(x2 - x1)
-    dy = abs(y2 - y1)
+    bounds = compute_extract_shaft_bounds(extract_element, config, wall_thickness, elements=elements)
+    horizontal = bounds["horizontal"]
+    direction = bounds["direction"]
+    shaft_x1, shaft_x2 = bounds["sx1"], bounds["sx2"]
+    shaft_y1, shaft_y2 = bounds["sy1"], bounds["sy2"]
+    wall_x1, wall_x2 = bounds["wall_x1"], bounds["wall_x2"]
+    wall_y1, wall_y2 = bounds["wall_y1"], bounds["wall_y2"]
+    hole_perp1, hole_perp2 = bounds["hole_perp1"], bounds["hole_perp2"]
 
     lines = []
-
-    # Determine shaft position extending perpendicular from the opening
-    # For mechanical: offset by wall_thickness so shaft abuts corridor mesh (Crown Wharf pattern)
-    wt_offset = wall_thickness if shaft_type == "mechanical" else 0
-    if dx > dy:
-        # Horizontal opening: shaft extends in Y
-        shaft_x1 = round(min(x1, x2), 2)
-        shaft_x2 = round(max(x1, x2), 2)
-        shaft_y1 = round(y1 + wt_offset, 2)
-        shaft_y2 = round(y1 + wt_offset + shaft_depth, 2)
-    else:
-        # Vertical opening: shaft extends in X
-        shaft_x1 = round(x1 + wt_offset, 2)
-        shaft_x2 = round(x1 + wt_offset + shaft_depth, 2)
-        shaft_y1 = round(min(y1, y2), 2)
-        shaft_y2 = round(max(y1, y2), 2)
 
     # Shaft goes from ground to stair roof level
     shaft_z1 = 0
@@ -1368,20 +1440,11 @@ def create_extract_shaft(extract_element, config, z, wall_height, stair_enclosur
             devc_suffix = f", DEVC_ID='Extract_Sprinkler_{extract_number}'"
         lines.append(f"&VENT ID='Extract_{extract_number}', SURF_ID='{extract_surf_id}', XB={shaft_x1},{shaft_x2},{shaft_y1},{shaft_y2},{shaft_z2},{shaft_z2}{devc_suffix}/")
 
-        if dx > dy:
-            hole_xb = f"{shaft_x1},{shaft_x2},{round(y1 - 0.2, 2)},{round(y1 + wall_thickness + 0.2, 2)},{vent_z1},{vent_z2}"
+        if horizontal:
+            hole_xb = f"{shaft_x1},{shaft_x2},{hole_perp1},{hole_perp2},{vent_z1},{vent_z2}"
         else:
-            hole_xb = f"{round(x1 - 0.2, 2)},{round(x1 + wall_thickness + 0.2, 2)},{shaft_y1},{shaft_y2},{vent_z1},{vent_z2}"
+            hole_xb = f"{hole_perp1},{hole_perp2},{shaft_y1},{shaft_y2},{vent_z1},{vent_z2}"
         lines.append(f"&HOLE ID='Extract Wall Hole {extract_number}', XB={hole_xb}/")
-
-        if dx > dy:
-            wall_x1, wall_x2 = shaft_x1, shaft_x2
-            wall_y1 = round(y1, 2)
-            wall_y2 = round(y1 + wall_thickness, 2)
-        else:
-            wall_x1 = round(x1, 2)
-            wall_x2 = round(x1 + wall_thickness, 2)
-            wall_y1, wall_y2 = shaft_y1, shaft_y2
 
         ctrl_id = f"Extract_CTRL_{extract_number}"
         if activation != "always_open":
@@ -1407,10 +1470,12 @@ def create_extract_shaft(extract_element, config, z, wall_height, stair_enclosur
         elif activation == "sprinkler":
             ctrl_suffix = f", DEVC_ID='Extract_Sprinkler_{extract_number}'"
 
-        if dx > dy:
-            vent_xb = f"{shaft_x1},{shaft_x2},{shaft_y1},{shaft_y1},{vent_z1},{vent_z2}"
+        if horizontal:
+            vent_face_y = shaft_y1 if direction > 0 else shaft_y2
+            vent_xb = f"{shaft_x1},{shaft_x2},{vent_face_y},{vent_face_y},{vent_z1},{vent_z2}"
         else:
-            vent_xb = f"{shaft_x1},{shaft_x1},{shaft_y1},{shaft_y2},{vent_z1},{vent_z2}"
+            vent_face_x = shaft_x1 if direction > 0 else shaft_x2
+            vent_xb = f"{vent_face_x},{vent_face_x},{shaft_y1},{shaft_y2},{vent_z1},{vent_z2}"
 
         lines.append(f"&VENT ID='Extract Opening {extract_number}', SURF_ID='OPEN', XB={vent_xb}{ctrl_suffix}/")
 
@@ -1702,7 +1767,7 @@ def testFunction(elements, z, wall_height, wall_thickness, stair_height, px_per_
     for idx, extract in enumerate(extracts):
         ext_id = str(extract.get("id", idx))
         config = extract_config.get(ext_id, {})
-        shaft_lines = create_extract_shaft(extract, config, z, wall_height, stair_enclosure_roof_z, wall_thickness, extract_number=idx + 1)
+        shaft_lines = create_extract_shaft(extract, config, z, wall_height, stair_enclosure_roof_z, wall_thickness, extract_number=idx + 1, elements=elements)
         fds_array = add_array_to_fds_array(shaft_lines, fds_array)
 
     # 9e. Inlet openings

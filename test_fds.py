@@ -680,6 +680,33 @@ class TestExtractShaft:
         assert len(prop_lines) == 1
         assert "Extract_Sprinkler_1" in devc_lines[0]
 
+    def test_rectangular_shaft_uses_both_width_and_depth(self):
+        """Issue #92: shaftWidth and shaftDepth produce distinct X/Y spans."""
+        config = {"type": "natural", "shaftWidth": 1.2, "shaftDepth": 0.6}
+        # self.extract is vertical at x=5.0, y=3.0..4.0 (mid_y=3.5)
+        result = create_extract_shaft(self.extract, config, z=10, wall_height=3, stair_enclosure_roof_z=40, wall_thickness=0.2)
+        mesh_line = [l for l in result if "&MESH" in l][0]
+        # X span = 5.0..5.6 (0.6m depth), Y span = 2.9..4.1 (1.2m width)
+        assert "XB=5.0,5.6,2.9,4.1," in mesh_line
+
+    def test_shaft_extends_away_from_corridor_and_respects_flip(self):
+        """Issue #91: shaft extends away from corridor centroid and flips when flipDirection=True."""
+        corridor_mesh = {
+            "id": 99,
+            "comments": "mesh",
+            "points": [{"x": 5.0, "y": 2.0}, {"x": 10.0, "y": 8.0}],
+        }
+        config = {"type": "natural", "shaftWidth": 1.0, "shaftDepth": 0.6}
+        # Corridor centroid x=7.5 > extract x=5.0 -> extends -X (4.4..5.0)
+        away = create_extract_shaft(self.extract, config, z=10, wall_height=3, stair_enclosure_roof_z=40, wall_thickness=0.2, elements=[corridor_mesh])
+        away_mesh = [l for l in away if "&MESH" in l][0]
+        assert "XB=4.4,5.0," in away_mesh
+
+        flipped_cfg = {**config, "flipDirection": True}
+        flipped = create_extract_shaft(self.extract, flipped_cfg, z=10, wall_height=3, stair_enclosure_roof_z=40, wall_thickness=0.2, elements=[corridor_mesh])
+        flipped_mesh = [l for l in flipped if "&MESH" in l][0]
+        assert "XB=5.0,5.6," in flipped_mesh
+
     def test_natural_custom_opening_dimensions(self):
         """openingHeight and openingBase control the opening VENT Z range."""
         config = {"type": "natural", "openingHeight": 1.6, "openingBase": 0.4}
