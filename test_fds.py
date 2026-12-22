@@ -954,3 +954,18 @@ class TestFDSOutputValidation:
     def test_reac_spec_present(self):
         assert any("&REAC" in l for l in self.lines)
         assert any("&SPEC" in l for l in self.lines)
+
+
+class TestNonOrthogonalWalls:
+    """Issue #93: slightly angled or diagonal walls must not be dropped."""
+
+    def test_angled_wall_segment_generates_obstructions(self):
+        from fds import points_to_fds_wall_points
+        pts = [{"x": 0.0, "y": 0.0}, {"x": 2.0, "y": 1.0}]
+        walls = points_to_fds_wall_points(pts, wall_thickness=0.2, px_per_m=30.0,
+                                          comments="obstruction", z=0.0, wall_height=2.7)
+        assert len(walls) >= 1
+        assert min(w[0] for w in walls) <= 0.0
+        assert max(w[1] for w in walls) >= 2.0
+        assert min(w[2] for w in walls) <= 0.0
+        assert max(w[3] for w in walls) >= 1.0

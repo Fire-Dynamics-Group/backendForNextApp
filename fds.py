@@ -78,40 +78,56 @@ def points_to_fds_wall_points(points, wall_thickness, px_per_m, comments, z, wal
         z1 = z
         z2 = z + wall_height
 
-    # check if orthogonal if not create non ortho wall
+    import math
+
+    # check if orthogonal if not create stepped non-ortho wall blocks
     for i in range(len(points) - 1):
         j = i + 1
 
         p1 = points[i]
         p2 = points[j]
-        
-        if p1["x"] == p2["x"]:
-            # draw vertical wall
+        dx = p2["x"] - p1["x"]
+        dy = p2["y"] - p1["y"]
 
+        if abs(dx) < 1e-6:
+            # draw vertical wall
             x1 = min(p1["x"], p1["x"]+wall_thickness, p2["x"], p2["x"]+wall_thickness)
-            x2 = max(p1["x"], p1["x"]+wall_thickness, p2["x"], p2["x"]+wall_thickness)            
-            # extends in y
+            x2 = max(p1["x"], p1["x"]+wall_thickness, p2["x"], p2["x"]+wall_thickness)
             if p2["y"] > p1["y"]:
-                # extends in pos y
                 y1 = min(p1["y"] - wall_thickness, p2["y"])
                 y2 = max(p1["y"] - wall_thickness, p2["y"])
-
             else:
                 y1 = min(p2["y"]-wall_thickness, p1["y"]-wall_thickness)
-                y2 = max(p2["y"]-wall_thickness, p1["y"]-wall_thickness)                
-            pass
-        elif p1["y"] == p2["y"]:
+                y2 = max(p2["y"]-wall_thickness, p1["y"]-wall_thickness)
+            walls_list.append([x1, x2, y1, y2, z1, z2])
+        elif abs(dy) < 1e-6:
             y1 = min(p2["y"]-wall_thickness, p1["y"], p1["y"]-wall_thickness, p2["y"])
             y2 = max(p2["y"]-wall_thickness, p1["y"], p1["y"]-wall_thickness, p2["y"])
             if p2["x"] < p1["x"]:
                 x1 = min(p2["x"], p1["x"])
                 x2 = max(p2["x"], p1["x"])
-                # wall extends right to left (negative x direction)
-            
             else:
                 x1 = min(p1["x"], p2["x"]+wall_thickness)
                 x2 = max(p1["x"], p2["x"]+wall_thickness)
-        walls_list.append([x1, x2, y1, y2, z1, z2])
+            walls_list.append([x1, x2, y1, y2, z1, z2])
+        else:
+            # Non-orthogonal wall: rasterize along segment so it is never dropped
+            seg_len = math.hypot(dx, dy)
+            step = max(wall_thickness, 0.2)
+            n_steps = max(1, int(math.ceil(seg_len / step)))
+            half_t = wall_thickness / 2.0
+            for s in range(n_steps):
+                t0 = s / n_steps
+                t1 = (s + 1) / n_steps
+                sx0 = p1["x"] + dx * t0
+                sy0 = p1["y"] + dy * t0
+                sx1 = p1["x"] + dx * t1
+                sy1 = p1["y"] + dy * t1
+                x1 = round(min(sx0, sx1) - half_t, 4)
+                x2 = round(max(sx0, sx1) + half_t, 4)
+                y1 = round(min(sy0, sy1) - half_t, 4)
+                y2 = round(max(sy0, sy1) + half_t, 4)
+                walls_list.append([x1, x2, y1, y2, z1, z2])
     
     return walls_list
 
