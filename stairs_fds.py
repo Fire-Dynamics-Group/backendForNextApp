@@ -6,6 +6,66 @@ def _xb(x1, x2, y1, y2, z1, z2):
     return f"{min(x1,x2)}, {max(x1,x2)}, {min(y1,y2)}, {max(y1,y2)},{min(z1,z2)}, {max(z1,z2)}"
 
 
+def _landing_bbox(points):
+    """Return (min_x, max_x, min_y, max_y) for a 2-point rect or N-point polygon."""
+    xs = [p["x"] for p in points]
+    ys = [p["y"] for p in points]
+    return min(xs), max(xs), min(ys), max(ys)
+
+
+def _decompose_landing_to_rects(points, angled_step=0.2):
+    """Decompose a landing (2-pt rect or N-pt polygon) into axis-aligned (x1, x2, y1, y2) boxes.
+
+    For 2-point rects returns a single box. For orthogonal polygons splits cleanly at
+    vertex Y coordinates; angled edges subdivide at angled_step.
+    """
+    if len(points) <= 2:
+        x1, x2, y1, y2 = _landing_bbox(points)
+        return [(x1, x2, y1, y2)]
+
+    poly = list(points)
+    if len(poly) > 2 and abs(poly[0]["x"] - poly[-1]["x"]) < 1e-6 and abs(poly[0]["y"] - poly[-1]["y"]) < 1e-6:
+        poly = poly[:-1]
+
+    ys = sorted({round(p["y"], 4) for p in poly})
+    y_bands = []
+    for i in range(len(ys) - 1):
+        ya, yb = ys[i], ys[i + 1]
+        if yb - ya < 1e-5:
+            continue
+        has_angled = False
+        for k in range(len(poly)):
+            p1, p2 = poly[k], poly[(k + 1) % len(poly)]
+            if abs(p1["x"] - p2["x"]) > 1e-5 and abs(p1["y"] - p2["y"]) > 1e-5:
+                ey_min, ey_max = min(p1["y"], p2["y"]), max(p1["y"], p2["y"])
+                if ey_min < yb - 1e-5 and ey_max > ya + 1e-5:
+                    has_angled = True
+                    break
+        if has_angled and (yb - ya) > angled_step:
+            n = max(1, int(math.ceil((yb - ya) / angled_step)))
+            dy = (yb - ya) / n
+            for s in range(n):
+                y_bands.append((ya + s * dy, ya + (s + 1) * dy))
+        else:
+            y_bands.append((ya, yb))
+
+    boxes = []
+    for ya, yb in y_bands:
+        y_mid = (ya + yb) / 2.0
+        xs = []
+        for k in range(len(poly)):
+            p1, p2 = poly[k], poly[(k + 1) % len(poly)]
+            y1, y2 = p1["y"], p2["y"]
+            if (y1 <= y_mid < y2) or (y2 <= y_mid < y1):
+                t = (y_mid - y1) / (y2 - y1)
+                xs.append(p1["x"] + t * (p2["x"] - p1["x"]))
+        xs.sort()
+        for k in range(0, len(xs) - 1, 2):
+            if xs[k + 1] - xs[k] > 1e-5:
+                boxes.append((xs[k], xs[k + 1], ya, yb))
+    return boxes or [_landing_bbox(points)]
+
+
 # TODO: add upper landings and stairs
 def convert_points_to_dict(points):
     try:
@@ -90,15 +150,10 @@ def setup_landings(comments, fire_floor, total_floors, elements, px_per_m, z, st
     z_halflanding = lower_z_halflanding + upper_z_halflanding
     # LATER: allow for multiple stairs!!
     # landing_points = fire_floor_landing_points
-    landing_x1 = fire_floor_landing_points[0]['x']
-    landing_x2 = fire_floor_landing_points[1]['x']
-    landing_y1 = fire_floor_landing_points[0]['y']
-    landing_y2 = fire_floor_landing_points[1]['y']
-
-    halflanding_x1 = fire_floor_halflanding_points[0]['x']
-    halflanding_x2 = fire_floor_halflanding_points[1]['x']
-    halflanding_y1 = fire_floor_halflanding_points[0]['y']
-    halflanding_y2 = fire_floor_halflanding_points[1]['y']
+    landing_x1, landing_x2, landing_y1, landing_y2 = _landing_bbox(fire_floor_landing_points)
+    halflanding_x1, halflanding_x2, halflanding_y1, halflanding_y2 = _landing_bbox(fire_floor_halflanding_points)
+    floor_landing_boxes = _decompose_landing_to_rects(fire_floor_landing_points)
+    half_landing_boxes = _decompose_landing_to_rects(fire_floor_halflanding_points)
     # half_landing_points = fire_floor_landing_points[-1]
     ''' assume first rect is landing adn second is half landing 
         return fds lines
@@ -264,8 +319,9 @@ def setup_landings(comments, fire_floor, total_floors, elements, px_per_m, z, st
     # steps should be halfway of landing expanse i.e. to middle of the landing to the outerside
     step_array = []
     for idx, z_current in enumerate(z_landing):
-        output = f"&OBST ID='LANDING', XB = {_xb(round(landing_x1, 3), round(landing_x2, 3), round(landing_y1, 3), round(landing_y2, 3), round(z_current - 0.2, 3), round(z_current, 3))}, SURF_ID = 'Plasterboard'/"
-        array.append(output)
+        for lx1, lx2, ly1, ly2 in floor_landing_boxes:
+            output = f"&OBST ID='LANDING', XB = {_xb(round(lx1, 3), round(lx2, 3), round(ly1, 3), round(ly2, 3), round(z_current - 0.2, 3), round(z_current, 3))}, SURF_ID = 'Plasterboard'/"
+            array.append(output)
 
 
         # loop through landing to half landing
@@ -308,8 +364,9 @@ def setup_landings(comments, fire_floor, total_floors, elements, px_per_m, z, st
                 current_step_line = f"&OBST ID='STEP1', XB = {_xb(s1_x1, s1_x2, s1_y1, s1_y2, current_step_z1, current_step_z2)}, SURF_ID = 'Plasterboard'/"
                 array.append(current_step_line)
     for idx, z_current in enumerate(z_halflanding):
-        output = f"&OBST ID='HALFLANDING', XB = {_xb(round(halflanding_x1, 3), round(halflanding_x2, 3), round(halflanding_y1, 3), round(halflanding_y2, 3), round(z_current - 0.2, 3), round(z_current, 3))}, SURF_ID = 'Plasterboard'/"
-        array.append(output)
+        for hx1, hx2, hy1, hy2 in half_landing_boxes:
+            output = f"&OBST ID='HALFLANDING', XB = {_xb(round(hx1, 3), round(hx2, 3), round(hy1, 3), round(hy2, 3), round(z_current - 0.2, 3), round(z_current, 3))}, SURF_ID = 'Plasterboard'/"
+            array.append(output)
 
         if idx < len(z_halflanding):
             z_dest = z_landing[idx+1]
