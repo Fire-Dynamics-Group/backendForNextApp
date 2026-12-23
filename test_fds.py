@@ -954,3 +954,49 @@ class TestFDSOutputValidation:
     def test_reac_spec_present(self):
         assert any("&REAC" in l for l in self.lines)
         assert any("&SPEC" in l for l in self.lines)
+
+
+class TestPolygonalLandings:
+    """Issue #89: L-shaped / polygonal landings decompose cleanly and bridge overlapping span."""
+
+    def test_l_shaped_floor_landing_emits_two_obsts_per_floor_and_steps(self):
+        from stairs_fds import setup_landings
+        elements = [
+            {
+                "id": "fl-1",
+                "comments": "landing",
+                "type": "polyline",
+                "points": [
+                    {"x": 6.0, "y": 2.0},
+                    {"x": 7.0, "y": 2.0},
+                    {"x": 7.0, "y": 4.0},
+                    {"x": 8.0, "y": 4.0},
+                    {"x": 8.0, "y": 0.0},
+                    {"x": 6.0, "y": 0.0},
+                ],
+            },
+            {
+                "id": "hl-1",
+                "comments": "landing",
+                "type": "rect",
+                "points": [{"x": 1.0, "y": 0.0}, {"x": 2.5, "y": 2.0}],
+            },
+        ]
+        lines = setup_landings(
+            comments="landing",
+            fire_floor=0,
+            total_floors=1,
+            elements=elements,
+            px_per_m=30.0,
+            z=0.0,
+            stair_enclosure_roof_z=6.0,
+            landing_roles={"fl-1": "floor", "hl-1": "half"},
+            landing_up_side="bottom",
+        )
+        landing_obsts = [l for l in lines if "ID='LANDING'" in l]
+        half_obsts = [l for l in lines if "ID='HALFLANDING'" in l]
+        step_obsts = [l for l in lines if "ID='STEP1'" in l or "ID='STEP2'" in l]
+        # 2 floor levels * 2 decomposed rects for the L-shape = 4 LANDING OBSTs
+        assert len(landing_obsts) == 4
+        assert len(half_obsts) == 1
+        assert len(step_obsts) > 0
