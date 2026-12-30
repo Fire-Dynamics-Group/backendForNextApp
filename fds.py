@@ -570,8 +570,8 @@ def add_door_holes_to_fds(elements, z, wall_height, wall_thickness, fds_array, d
 
         deltaX = abs(points[1]["x"] - points[0]["x"])
         deltaY = abs(points[1]["y"] - points[0]["y"])
-        z1 = z - 0.001  # offset from mesh ZMIN boundary
-        z2 = z + door_height
+        z1 = round(z, 4)
+        z2 = round(z + door_height, 4)
         x1 = min(points[0]["x"], points[1]["x"])
         x2 = max(points[0]["x"], points[1]["x"])
         y1 = min(points[0]["y"], points[1]["y"])

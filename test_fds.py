@@ -974,6 +974,17 @@ class TestOrderedXbBounds:
         x1, x2, y1, y2, z1, z2 = self._parse_xb(lines[0])
         assert x1 <= x2 and y1 <= y2 and z1 <= z2, f"Inverted XB: {lines[0]}"
 
+    def test_door_hole_z_is_flush_with_floor(self):
+        from fds import add_door_holes_to_fds
+        elements = [
+            {"id": 6, "comments": "door", "points": [{"x": 1.0, "y": 2.0}, {"x": 2.0, "y": 2.0}]}
+        ]
+        lines = add_door_holes_to_fds(elements, z=6.9, wall_height=2.7, wall_thickness=0.2,
+                                      fds_array=[], door_roles={"6": "apartment"})
+        _, _, _, _, z1, z2 = self._parse_xb(lines[0])
+        assert z1 == 6.9
+        assert z2 == 9.0
+
     def test_door_hole_drawn_top_to_bottom_has_ordered_xb(self):
         from fds import add_door_holes_to_fds
         elements = [
@@ -983,6 +994,17 @@ class TestOrderedXbBounds:
                                       fds_array=[], door_roles={"2": "always_open"})
         x1, x2, y1, y2, z1, z2 = self._parse_xb(lines[0])
         assert x1 <= x2 and y1 <= y2 and z1 <= z2, f"Inverted XB: {lines[0]}"
+
+    def test_door_hole_z_is_flush_with_floor(self):
+        from fds import add_door_holes_to_fds
+        elements = [
+            {"id": 6, "comments": "door", "points": [{"x": 1.0, "y": 2.0}, {"x": 2.0, "y": 2.0}]}
+        ]
+        lines = add_door_holes_to_fds(elements, z=6.9, wall_height=2.7, wall_thickness=0.2,
+                                      fds_array=[], door_roles={"6": "apartment"})
+        _, _, _, _, z1, z2 = self._parse_xb(lines[0])
+        assert z1 == 6.9
+        assert z2 == 9.0
 
     def test_leakage_vent_drawn_reversed_has_ordered_xb(self):
         from fds import generate_door_leakage_vents
@@ -1004,3 +1026,14 @@ class TestOrderedXbBounds:
         lines = create_inlet_opening(inlet, config={}, z=0.0, wall_height=2.7, wall_thickness=0.2)
         x1, x2, y1, y2, z1, z2 = self._parse_xb(lines[0])
         assert x1 <= x2 and y1 <= y2 and z1 <= z2, f"Inverted XB: {lines[0]}"
+
+    def test_door_hole_z_is_flush_with_floor(self):
+        from fds import add_door_holes_to_fds
+        elements = [
+            {"id": 6, "comments": "door", "points": [{"x": 1.0, "y": 2.0}, {"x": 2.0, "y": 2.0}]}
+        ]
+        lines = add_door_holes_to_fds(elements, z=6.9, wall_height=2.7, wall_thickness=0.2,
+                                      fds_array=[], door_roles={"6": "apartment"})
+        _, _, _, _, z1, z2 = self._parse_xb(lines[0])
+        assert z1 == 6.9
+        assert z2 == 9.0
