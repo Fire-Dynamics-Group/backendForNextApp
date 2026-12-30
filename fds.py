@@ -1483,7 +1483,6 @@ def create_extract_shaft(extract_element, config, z, wall_height, stair_enclosur
             vent_xb = f"{vent_face_x},{vent_face_x},{shaft_y1},{shaft_y2},{vent_z1},{vent_z2}"
             wall_hole_xb = f"{round(raw_x1 - 0.2, 2)},{round(raw_x1 + wall_thickness + 0.2, 2)},{shaft_y1},{shaft_y2},{vent_z1},{vent_z2}"
 
-        lines.append(f"&HOLE ID='Extract Wall Hole {extract_number}', XB={wall_hole_xb}/")
         lines.append(f"&VENT ID='Extract Opening {extract_number}', SURF_ID='OPEN', XB={vent_xb}{ctrl_suffix}/")
 
         roof_z = round(stair_enclosure_roof_z, 2)

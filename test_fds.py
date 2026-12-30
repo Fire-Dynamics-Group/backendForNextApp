@@ -719,7 +719,7 @@ class TestExtractShaft:
         away = create_extract_shaft(self.extract, config, z=10, wall_height=3, stair_enclosure_roof_z=40, wall_thickness=0.2, elements=[corridor_mesh])
         away_vent = [l for l in away if "Extract Opening 1" in l][0]
         assert "XB=5.2,5.2," in away_vent
-        assert any("Extract Wall Hole 1" in l for l in away)
+        assert not any("Extract Wall Hole 1" in l for l in away)
 
         # Flipped: shaft extends +X (5.0..5.6); vertical wall spans 5.0..5.2 -> opening at 5.0
         flipped = create_extract_shaft(self.extract, {**config, "flipDirection": True}, z=10, wall_height=3, stair_enclosure_roof_z=40, wall_thickness=0.2, elements=[corridor_mesh])
