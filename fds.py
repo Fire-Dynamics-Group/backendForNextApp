@@ -1470,13 +1470,20 @@ def create_extract_shaft(extract_element, config, z, wall_height, stair_enclosur
         elif activation == "sprinkler":
             ctrl_suffix = f", DEVC_ID='Extract_Sprinkler_{extract_number}'"
 
+        # Place Extract Opening on the opposite (corridor) face of the wall from the shaft.
+        # points_to_fds_wall_points builds vertical walls [x1, x1+wt] and horizontal walls [y1-wt, y1].
+        raw_x1 = extract_element["points"][0]["x"]
+        raw_y1 = extract_element["points"][0]["y"]
         if horizontal:
-            vent_face_y = shaft_y1 if direction > 0 else shaft_y2
+            vent_face_y = round(raw_y1 - wall_thickness, 2) if direction > 0 else round(raw_y1, 2)
             vent_xb = f"{shaft_x1},{shaft_x2},{vent_face_y},{vent_face_y},{vent_z1},{vent_z2}"
+            wall_hole_xb = f"{shaft_x1},{shaft_x2},{round(raw_y1 - wall_thickness - 0.2, 2)},{round(raw_y1 + 0.2, 2)},{vent_z1},{vent_z2}"
         else:
-            vent_face_x = shaft_x1 if direction > 0 else shaft_x2
+            vent_face_x = round(raw_x1, 2) if direction > 0 else round(raw_x1 + wall_thickness, 2)
             vent_xb = f"{vent_face_x},{vent_face_x},{shaft_y1},{shaft_y2},{vent_z1},{vent_z2}"
+            wall_hole_xb = f"{round(raw_x1 - 0.2, 2)},{round(raw_x1 + wall_thickness + 0.2, 2)},{shaft_y1},{shaft_y2},{vent_z1},{vent_z2}"
 
+        lines.append(f"&HOLE ID='Extract Wall Hole {extract_number}', XB={wall_hole_xb}/")
         lines.append(f"&VENT ID='Extract Opening {extract_number}', SURF_ID='OPEN', XB={vent_xb}{ctrl_suffix}/")
 
         roof_z = round(stair_enclosure_roof_z, 2)

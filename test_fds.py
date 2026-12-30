@@ -707,6 +707,25 @@ class TestExtractShaft:
         flipped_mesh = [l for l in flipped if "&MESH" in l][0]
         assert "XB=5.0,5.6," in flipped_mesh
 
+    def test_natural_extract_opening_is_always_opposite_shaft_side_of_wall(self):
+        """Extract Opening VENT must sit on the opposite side of the wall from the shaft."""
+        corridor_mesh = {
+            "id": 99,
+            "comments": "mesh",
+            "points": [{"x": 5.0, "y": 2.0}, {"x": 10.0, "y": 8.0}],
+        }
+        config = {"type": "natural", "shaftWidth": 1.0, "shaftDepth": 0.6}
+        # Shaft extends -X (4.4..5.0); vertical wall at x=5.0 spans 5.0..5.2 -> opening at 5.2
+        away = create_extract_shaft(self.extract, config, z=10, wall_height=3, stair_enclosure_roof_z=40, wall_thickness=0.2, elements=[corridor_mesh])
+        away_vent = [l for l in away if "Extract Opening 1" in l][0]
+        assert "XB=5.2,5.2," in away_vent
+        assert any("Extract Wall Hole 1" in l for l in away)
+
+        # Flipped: shaft extends +X (5.0..5.6); vertical wall spans 5.0..5.2 -> opening at 5.0
+        flipped = create_extract_shaft(self.extract, {**config, "flipDirection": True}, z=10, wall_height=3, stair_enclosure_roof_z=40, wall_thickness=0.2, elements=[corridor_mesh])
+        flipped_vent = [l for l in flipped if "Extract Opening 1" in l][0]
+        assert "XB=5.0,5.0," in flipped_vent
+
     def test_natural_custom_opening_dimensions(self):
         """openingHeight and openingBase control the opening VENT Z range."""
         config = {"type": "natural", "openingHeight": 1.6, "openingBase": 0.4}
