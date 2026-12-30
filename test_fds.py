@@ -954,3 +954,30 @@ class TestFDSOutputValidation:
     def test_reac_spec_present(self):
         assert any("&REAC" in l for l in self.lines)
         assert any("&SPEC" in l for l in self.lines)
+
+
+class TestDoorLeakageFlipSide:
+    """Single-side leakage vent defaults and flip_side across wall_thickness."""
+
+    @staticmethod
+    def _parse_xb(line):
+        xb_raw = line.split("XB=")[1].split(",")[0:6]
+        return [float(v.strip()) for v in xb_raw]
+
+    def test_horizontal_door_default_and_flipped_y_face(self):
+        door = {"id": 1, "comments": "door", "points": [{"x": 1.0, "y": 4.0}, {"x": 2.0, "y": 4.0}]}
+        default_lines = generate_door_leakage_vents(door, door_index=0, z=0.0, wall_thickness=0.2, flip_side=False)
+        flipped_lines = generate_door_leakage_vents(door, door_index=0, z=0.0, wall_thickness=0.2, flip_side=True)
+        _, _, y1_def, y2_def, _, _ = self._parse_xb(default_lines[0])
+        _, _, y1_flp, y2_flp, _, _ = self._parse_xb(flipped_lines[0])
+        assert y1_def == y2_def == 4.0
+        assert y1_flp == y2_flp == 3.8
+
+    def test_vertical_door_default_and_flipped_x_face(self):
+        door = {"id": 2, "comments": "door", "points": [{"x": 5.0, "y": 1.0}, {"x": 5.0, "y": 2.0}]}
+        default_lines = generate_door_leakage_vents(door, door_index=1, z=0.0, wall_thickness=0.2, flip_side=False)
+        flipped_lines = generate_door_leakage_vents(door, door_index=1, z=0.0, wall_thickness=0.2, flip_side=True)
+        x1_def, x2_def, _, _, _, _ = self._parse_xb(default_lines[0])
+        x1_flp, x2_flp, _, _, _, _ = self._parse_xb(flipped_lines[0])
+        assert x1_def == x2_def == 5.0
+        assert x1_flp == x2_flp == 5.2

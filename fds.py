@@ -589,7 +589,7 @@ def add_door_holes_to_fds(elements, z, wall_height, wall_thickness, fds_array, d
     return line_array
 
 
-def generate_door_leakage_vents(door, door_index, z, door_height=2.1, cell_size=0.1, seal_type="non-smoke-sealed", wall_thickness=0.2):
+def generate_door_leakage_vents(door, door_index, z, door_height=2.1, cell_size=0.1, seal_type="non-smoke-sealed", wall_thickness=0.2, flip_side=False):
     """Generate &VENT + &HVAC LEAK lines for a leakage-only door.
 
     Crown Wharf pattern: single bottom vent on one face, leaking to AMBIENT.
@@ -624,12 +624,16 @@ def generate_door_leakage_vents(door, door_index, z, door_height=2.1, cell_size=
     door_name = f"{prefix}_door{door_index}"
 
     # Single bottom vent on one face of the wall
+    x_min, x_max = min(x1, x2), max(x1, x2)
+    y_min, y_max = min(y1, y2), max(y1, y2)
     if x_delta > y_delta:
-        # Door extends in X — vent on Y face
-        bottom_coords = f"{x1},{x2},{y1},{y1},{z1},{round(z1 + cell_size, 5)}"
+        # Door extends in X — wall spans [y_min - wall_thickness, y_min]
+        vent_y = round(y_min - wall_thickness, 4) if flip_side else y_min
+        bottom_coords = f"{x_min},{x_max},{vent_y},{vent_y},{z1},{round(z1 + cell_size, 5)}"
     else:
-        # Door extends in Y — vent on X face
-        bottom_coords = f"{x1},{x1},{y1},{y2},{z1},{round(z1 + cell_size, 5)}"
+        # Door extends in Y — wall spans [x_min, x_min + wall_thickness]
+        vent_x = round(x_min + wall_thickness, 4) if flip_side else x_min
+        bottom_coords = f"{vent_x},{vent_x},{y_min},{y_max},{z1},{round(z1 + cell_size, 5)}"
 
     vent_id = f"Door_{door_name}bottom vent 1"
 
@@ -1654,7 +1658,8 @@ def testFunction(elements, z, wall_height, wall_thickness, stair_height, px_per_
         should_leak = (role == "leakage") or (has_role and config.get("enabled") is not False)
         if should_leak:
             seal = config.get("sealType", None) or config.get("doorType", "non-smoke-sealed")
-            leakage_lines = generate_door_leakage_vents(door, door_index=idx, z=z, door_height=2.1, cell_size=0.1, seal_type=seal, wall_thickness=wall_thickness)
+            flip_side = bool(config.get("flipSide", False))
+            leakage_lines = generate_door_leakage_vents(door, door_index=idx, z=z, door_height=2.1, cell_size=0.1, seal_type=seal, wall_thickness=wall_thickness, flip_side=flip_side)
             fds_array = add_array_to_fds_array(leakage_lines, fds_array)
 
     # 7. Fire obstruction & surface
