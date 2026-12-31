@@ -283,3 +283,71 @@ class TestEmptyInputs:
                                        door_roles={"10": "stair"}, zone_config={})
         assert len(result) > 0
         assert any("PBX=5.0" in l for l in result)  # fire X
+
+
+class TestPixelSpaceZoneConfigTransform:
+    """Issue #90: zone_config points arrive in canvas pixels and must be transformed like elements."""
+
+    def test_zone_slices_are_converted_from_canvas_pixels_to_metres(self):
+        from fds import testFunction
+        px_per_m = 20.0
+        # Model spans x=[1000..1200] (10m wide), y=[500..600] (5m tall) in canvas pixels
+        elements = [
+            {
+                "id": 1,
+                "comments": "mesh",
+                "type": "rect",
+                "points": [{"x": 1000, "y": 500}, {"x": 1200, "y": 600}],
+            },
+            {
+                "id": 2,
+                "comments": "obstruction",
+                "type": "polyline",
+                "points": [
+                    {"x": 1000, "y": 500},
+                    {"x": 1200, "y": 500},
+                    {"x": 1200, "y": 600},
+                    {"x": 1000, "y": 600},
+                    {"x": 1000, "y": 500},
+                ],
+            },
+            {
+                "id": 3,
+                "comments": "fire",
+                "type": "point",
+                "points": [{"x": 1040, "y": 550}],
+            },
+        ]
+        # Zone centre in pixels is (1100, 550) -> in FDS metres should be (5.0, 2.5)
+        zone_config = {
+            "zone-1": {
+                "type": "corridor",
+                "name": "Corridor 1",
+                "slices": True,
+                "sensors": False,
+                "points": [
+                    {"x": 1000, "y": 500},
+                    {"x": 1200, "y": 500},
+                    {"x": 1200, "y": 600},
+                    {"x": 1000, "y": 600},
+                ],
+            }
+        }
+        fds_output = testFunction(
+            elements=elements,
+            z=0.0,
+            wall_height=2.7,
+            wall_thickness=0.2,
+            stair_height=10.0,
+            px_per_m=px_per_m,
+            fire_floor=0,
+            total_floors=3,
+            stair_enclosure_roof_z=12.0,
+            zone_config=zone_config,
+            include_sensors=False,
+        )
+        slcf_lines = [l for l in fds_output.splitlines() if l.startswith("&SLCF")]
+        assert any("PBX=5.0/" in l for l in slcf_lines), f"Expected PBX=5.0/ in {slcf_lines}"
+        assert any("PBY=2.5/" in l for l in slcf_lines), f"Expected PBY=2.5/ in {slcf_lines}"
+        assert not any("PBX=1100" in l or "PBY=550" in l for l in slcf_lines)
+

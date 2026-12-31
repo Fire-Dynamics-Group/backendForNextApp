@@ -728,6 +728,31 @@ def convertElPointsToCoords(elements, px_per_m):
         element['points'] = convert_canvas_points_to_fds(points, px_per_m)
     return elements
 
+
+def transform_zone_config(zone_config, origin, px_per_m, max_y):
+    """Transform zone_config polygon points from canvas pixels to FDS metres.
+
+    Mirrors makeElementsRelativeToOrigin -> convertElPointsToCoords -> Y-flip
+    without mutating the caller's zone_config dict.
+    """
+    if not zone_config:
+        return {}
+    transformed = {}
+    for el_id, config in zone_config.items():
+        cfg_copy = dict(config)
+        pts = config.get("points")
+        if pts:
+            new_pts = []
+            for p in pts:
+                px = p["x"] if isinstance(p, dict) else p[0]
+                py = p["y"] if isinstance(p, dict) else p[1]
+                fx = (px - origin[0]) / px_per_m
+                fy = round(max_y - (py - origin[1]) / px_per_m, 5)
+                new_pts.append({"x": fx, "y": fy})
+            cfg_copy["points"] = new_pts
+        transformed[el_id] = cfg_copy
+    return transformed
+
 def fire_surface(hrr_kw, fire_area, is_steady_state=False):
     if not is_steady_state:
         array = ["&SURF ID='Fire',",
@@ -1608,6 +1633,9 @@ def testFunction(elements, z, wall_height, wall_thickness, stair_height, px_per_
     for el in elements:
         for p in el["points"]:
             p["y"] = round(max_y - p["y"], 5)
+
+    # Transform zone_config polygon points into the same FDS metre frame
+    zone_config = transform_zone_config(zone_config, origin, px_per_m, max_y)
 
     # 2a. Align meshes — snap abutting boundaries so no gaps (EXE prep_mesh_data pattern)
     elements = align_meshes(elements, cell_size)
