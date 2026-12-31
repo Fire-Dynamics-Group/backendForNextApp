@@ -1521,7 +1521,26 @@ def compute_corridor_centerline(obstruction_points, spacing=0.5, inset=0.4):
     return centre_points
 
 
-def generate_corridor_sensor_devcs(elements, z, sensor_heights):
+def _infer_sensor_zone_name(point, elements, zone_config=None):
+    """Infer a sensor's zone name from zone_config polygons or stairMesh boxes when missing."""
+    px, py = point["x"], point["y"]
+    if zone_config:
+        for _zid, cfg in zone_config.items():
+            pts = cfg.get("points") or []
+            if len(pts) >= 3:
+                poly = [(p["x"], p["y"]) for p in pts]
+                if _point_in_polygon(px, py, poly):
+                    return cfg.get("name") or cfg.get("type") or "corridor"
+    for el in elements:
+        if el.get("comments") == "stairMesh" and len(el.get("points", [])) >= 2:
+            xs = [p["x"] for p in el["points"]]
+            ys = [p["y"] for p in el["points"]]
+            if min(xs) <= px <= max(xs) and min(ys) <= py <= max(ys):
+                return "Stair"
+    return "corridor"
+
+
+def generate_corridor_sensor_devcs(elements, z, sensor_heights, zone_config=None):
     """Generate DEVC lines from sensorTree elements placed by the frontend.
 
     The frontend computes centerline positions and stores them as sensorTree
@@ -1543,7 +1562,12 @@ def generate_corridor_sensor_devcs(elements, z, sensor_heights):
     zone_groups = {}
     for tree in sensor_trees:
         raw_zone = tree.get("zoneName")
-        zone_name = raw_zone if raw_zone else "corridor"
+        if raw_zone:
+            zone_name = raw_zone
+        elif tree.get("points"):
+            zone_name = _infer_sensor_zone_name(tree["points"][0], elements, zone_config)
+        else:
+            zone_name = "corridor"
         print(f"[SENSOR-GROUP] raw={raw_zone} resolved={zone_name}")
         zone_key = zone_name.lower().replace(" ", "_")
         if zone_key not in zone_groups:
@@ -1603,14 +1627,14 @@ def generate_fsa_sensor_devcs(elements, z, fsa_sensor_heights):
     return lines
 
 
-def generate_sensor_devcs_from_elements(elements, z, sensor_heights, fsa_sensor_heights=None):
+def generate_sensor_devcs_from_elements(elements, z, sensor_heights, fsa_sensor_heights=None, zone_config=None):
     """Generate all DEVC lines from frontend-placed sensor elements.
 
     Combines sensorTree (corridor/zone centerline) and fsaSensor (FSA path)
     elements. Positions are already in the correct coordinate space after
     the element pipeline transforms them.
     """
-    lines = generate_corridor_sensor_devcs(elements, z, sensor_heights)
+    lines = generate_corridor_sensor_devcs(elements, z, sensor_heights, zone_config=zone_config)
     fsa_heights = fsa_sensor_heights if fsa_sensor_heights else [1.5]
     lines += generate_fsa_sensor_devcs(elements, z, fsa_heights)
     return lines
@@ -1774,12 +1798,12 @@ def testFunction(elements, z, wall_height, wall_thickness, stair_height, px_per_
     has_frontend_sensors = any(f["comments"] in ("sensorTree", "fsaSensor") for f in elements)
     if include_sensors and has_frontend_sensors:
         sensor_heights = corridor_sensor_heights if corridor_sensor_heights else [2.0]
-        sensor_lines = generate_sensor_devcs_from_elements(elements, z, sensor_heights, fsa_sensor_heights=fsa_sensor_heights)
+        sensor_lines = generate_sensor_devcs_from_elements(elements, z, sensor_heights, fsa_sensor_heights=fsa_sensor_heights, zone_config=zone_config)
         fds_array = add_array_to_fds_array(sensor_lines, fds_array)
     elif include_sensors:
         # Fallback: no frontend sensors sent — use legacy backend computation
         sensor_heights = corridor_sensor_heights if corridor_sensor_heights else [2.0]
-        sensor_lines = generate_corridor_sensor_devcs(elements, z, sensor_heights)
+        sensor_lines = generate_corridor_sensor_devcs(elements, z, sensor_heights, zone_config=zone_config)
         fds_array = add_array_to_fds_array(sensor_lines, fds_array)
         if zone_config:
             zone_sensor_lines = generate_zone_sensors(elements, z, zone_config, sensor_heights=corridor_sensor_heights or [2.0])
