@@ -977,6 +977,72 @@ class TestInferSensorZoneName:
         assert any("ID='lobby_temp_1'" in l for l in lines)
         assert any("ID='stair_temp_1'" in l for l in lines)
 
+    def test_pixel_space_zone_config_through_testfunction_infers_lobby(self):
+        """#52 transforms pixel zone_config; #60 then infers zoneName from those metres."""
+        px_per_m = 20.0
+        elements = [
+            {
+                "id": 1,
+                "comments": "mesh",
+                "type": "rect",
+                "points": [{"x": 1000, "y": 500}, {"x": 1200, "y": 600}],
+            },
+            {
+                "id": 2,
+                "comments": "obstruction",
+                "type": "polyline",
+                "points": [
+                    {"x": 1000, "y": 500},
+                    {"x": 1200, "y": 500},
+                    {"x": 1200, "y": 600},
+                    {"x": 1000, "y": 600},
+                    {"x": 1000, "y": 500},
+                ],
+            },
+            {
+                "id": 3,
+                "comments": "fire",
+                "type": "point",
+                "points": [{"x": 1040, "y": 550}],
+            },
+            {
+                "id": 4,
+                "comments": "sensorTree",
+                "type": "point",
+                "points": [{"x": 1100, "y": 550}],
+            },
+        ]
+        zone_config = {
+            "zone-1": {
+                "type": "lobby",
+                "name": "Lobby",
+                "slices": False,
+                "sensors": True,
+                "points": [
+                    {"x": 1000, "y": 500},
+                    {"x": 1200, "y": 500},
+                    {"x": 1200, "y": 600},
+                    {"x": 1000, "y": 600},
+                ],
+            }
+        }
+        fds_output = testFunction(
+            elements=elements,
+            z=0.0,
+            wall_height=2.7,
+            wall_thickness=0.2,
+            stair_height=10.0,
+            px_per_m=px_per_m,
+            fire_floor=0,
+            total_floors=3,
+            stair_enclosure_roof_z=12.0,
+            zone_config=zone_config,
+            include_sensors=True,
+        )
+        assert "ID='lobby_temp_1'" in fds_output
+        assert "ID='corridor_temp_1'" not in fds_output
+
+
 class TestDoorLeakageFlipSide:
     """Single-side leakage vent defaults and flip_side across wall_thickness."""
 
