@@ -954,3 +954,25 @@ class TestFDSOutputValidation:
     def test_reac_spec_present(self):
         assert any("&REAC" in l for l in self.lines)
         assert any("&SPEC" in l for l in self.lines)
+
+
+class TestInferSensorZoneName:
+    """When sensorTree lacks zoneName, infer from zone_config or stairMesh before falling back."""
+
+    def test_unlabelled_sensors_infer_lobby_and_stair(self):
+        from fds import generate_corridor_sensor_devcs
+        elements = [
+            {"id": 1, "comments": "stairMesh", "points": [{"x": 10.0, "y": 0.0}, {"x": 13.0, "y": 5.0}]},
+            {"id": 2, "comments": "sensorTree", "points": [{"x": 2.0, "y": 2.0}]},
+            {"id": 3, "comments": "sensorTree", "points": [{"x": 11.5, "y": 2.5}]},
+        ]
+        zone_config = {
+            "z1": {
+                "type": "lobby",
+                "name": "Lobby",
+                "points": [{"x": 0.0, "y": 0.0}, {"x": 5.0, "y": 0.0}, {"x": 5.0, "y": 5.0}, {"x": 0.0, "y": 5.0}],
+            }
+        }
+        lines = generate_corridor_sensor_devcs(elements, z=0.0, sensor_heights=[2.0], zone_config=zone_config)
+        assert any("ID='lobby_temp_1'" in l for l in lines)
+        assert any("ID='stair_temp_1'" in l for l in lines)
