@@ -22,6 +22,11 @@ mesh_name_obj = { # LATER: send in via api
     "stairMesh": "Stair Mesh"
 }
 
+def _xb(x1, x2, y1, y2, z1, z2):
+    """Format an FDS XB= string with each axis guaranteed min <= max."""
+    return f"{min(x1, x2)},{max(x1, x2)},{min(y1, y2)},{max(y1, y2)},{min(z1, z2)},{max(z1, z2)}"
+
+
 def sim_header(chid='model', sim_end_time=300):
     """Generate HEAD, TIME, DUMP, COMB lines."""
     return [
@@ -78,40 +83,56 @@ def points_to_fds_wall_points(points, wall_thickness, px_per_m, comments, z, wal
         z1 = z
         z2 = z + wall_height
 
-    # check if orthogonal if not create non ortho wall
+    import math
+
+    # check if orthogonal if not create stepped non-ortho wall blocks
     for i in range(len(points) - 1):
         j = i + 1
 
         p1 = points[i]
         p2 = points[j]
-        
-        if p1["x"] == p2["x"]:
-            # draw vertical wall
+        dx = p2["x"] - p1["x"]
+        dy = p2["y"] - p1["y"]
 
+        if abs(dx) < 1e-6:
+            # draw vertical wall
             x1 = min(p1["x"], p1["x"]+wall_thickness, p2["x"], p2["x"]+wall_thickness)
-            x2 = max(p1["x"], p1["x"]+wall_thickness, p2["x"], p2["x"]+wall_thickness)            
-            # extends in y
+            x2 = max(p1["x"], p1["x"]+wall_thickness, p2["x"], p2["x"]+wall_thickness)
             if p2["y"] > p1["y"]:
-                # extends in pos y
                 y1 = min(p1["y"] - wall_thickness, p2["y"])
                 y2 = max(p1["y"] - wall_thickness, p2["y"])
-
             else:
                 y1 = min(p2["y"]-wall_thickness, p1["y"]-wall_thickness)
-                y2 = max(p2["y"]-wall_thickness, p1["y"]-wall_thickness)                
-            pass
-        elif p1["y"] == p2["y"]:
+                y2 = max(p2["y"]-wall_thickness, p1["y"]-wall_thickness)
+            walls_list.append([x1, x2, y1, y2, z1, z2])
+        elif abs(dy) < 1e-6:
             y1 = min(p2["y"]-wall_thickness, p1["y"], p1["y"]-wall_thickness, p2["y"])
             y2 = max(p2["y"]-wall_thickness, p1["y"], p1["y"]-wall_thickness, p2["y"])
             if p2["x"] < p1["x"]:
                 x1 = min(p2["x"], p1["x"])
                 x2 = max(p2["x"], p1["x"])
-                # wall extends right to left (negative x direction)
-            
             else:
                 x1 = min(p1["x"], p2["x"]+wall_thickness)
                 x2 = max(p1["x"], p2["x"]+wall_thickness)
-        walls_list.append([x1, x2, y1, y2, z1, z2])
+            walls_list.append([x1, x2, y1, y2, z1, z2])
+        else:
+            # Non-orthogonal wall: rasterize along segment so it is never dropped
+            seg_len = math.hypot(dx, dy)
+            step = max(wall_thickness, 0.2)
+            n_steps = max(1, int(math.ceil(seg_len / step)))
+            half_t = wall_thickness / 2.0
+            for s in range(n_steps):
+                t0 = s / n_steps
+                t1 = (s + 1) / n_steps
+                sx0 = p1["x"] + dx * t0
+                sy0 = p1["y"] + dy * t0
+                sx1 = p1["x"] + dx * t1
+                sy1 = p1["y"] + dy * t1
+                x1 = round(min(sx0, sx1) - half_t, 4)
+                x2 = round(max(sx0, sx1) + half_t, 4)
+                y1 = round(min(sy0, sy1) - half_t, 4)
+                y2 = round(max(sy0, sy1) + half_t, 4)
+                walls_list.append([x1, x2, y1, y2, z1, z2])
     
     return walls_list
 
@@ -565,12 +586,12 @@ def add_door_holes_to_fds(elements, z, wall_height, wall_thickness, fds_array, d
 
         deltaX = abs(points[1]["x"] - points[0]["x"])
         deltaY = abs(points[1]["y"] - points[0]["y"])
-        z1 = z - 0.001  # offset from mesh ZMIN boundary
-        z2 = z + door_height
-        x1 = min(points[0]["x"], points[0]["x"])
-        x2 = max(points[1]["x"], points[1]["x"])
-        y1 = min(points[0]["y"], points[0]["y"])
-        y2 = max(points[1]["y"], points[1]["y"])
+        z1 = round(z, 4)
+        z2 = round(z + door_height, 4)
+        x1 = min(points[0]["x"], points[1]["x"])
+        x2 = max(points[0]["x"], points[1]["x"])
+        y1 = min(points[0]["y"], points[1]["y"])
+        y2 = max(points[0]["y"], points[1]["y"])
         if deltaX < deltaY:
             x1 -= depth
             x2 += depth
@@ -584,12 +605,12 @@ def add_door_holes_to_fds(elements, z, wall_height, wall_thickness, fds_array, d
             ctrl_suffix = f", CTRL_ID='{ROLE_TO_CTRL_ID[role]}'"
 
         role_label = "Always Open" if role == "always_open" else (role.capitalize() if role else f"door{idx}")
-        fds_line = f"&HOLE ID='{role_label} Door Hole', XB ={x1},{x2},{y1},{y2},{z1},{z2}{ctrl_suffix}/"
+        fds_line = f"&HOLE ID='{role_label} Door Hole', XB ={_xb(x1, x2, y1, y2, z1, z2)}{ctrl_suffix}/"
         line_array.append(fds_line)
     return line_array
 
 
-def generate_door_leakage_vents(door, door_index, z, door_height=2.1, cell_size=0.1, seal_type="non-smoke-sealed", wall_thickness=0.2):
+def generate_door_leakage_vents(door, door_index, z, door_height=2.1, cell_size=0.1, seal_type="non-smoke-sealed", wall_thickness=0.2, flip_side=False):
     """Generate &VENT + &HVAC LEAK lines for a leakage-only door.
 
     Crown Wharf pattern: single bottom vent on one face, leaking to AMBIENT.
@@ -624,12 +645,16 @@ def generate_door_leakage_vents(door, door_index, z, door_height=2.1, cell_size=
     door_name = f"{prefix}_door{door_index}"
 
     # Single bottom vent on one face of the wall
+    x_min, x_max = min(x1, x2), max(x1, x2)
+    y_min, y_max = min(y1, y2), max(y1, y2)
     if x_delta > y_delta:
-        # Door extends in X — vent on Y face
-        bottom_coords = f"{x1},{x2},{y1},{y1},{z1},{round(z1 + cell_size, 5)}"
+        # Door extends in X — wall spans [y_min - wall_thickness, y_min]
+        vent_y = round(y_min - wall_thickness, 4) if flip_side else y_min
+        bottom_coords = _xb(x_min, x_max, vent_y, vent_y, z1, round(z1 + cell_size, 5))
     else:
-        # Door extends in Y — vent on X face
-        bottom_coords = f"{x1},{x1},{y1},{y2},{z1},{round(z1 + cell_size, 5)}"
+        # Door extends in Y — wall spans [x_min, x_min + wall_thickness]
+        vent_x = round(x_min + wall_thickness, 4) if flip_side else x_min
+        bottom_coords = _xb(vent_x, vent_x, y_min, y_max, z1, round(z1 + cell_size, 5))
 
     vent_id = f"Door_{door_name}bottom vent 1"
 
@@ -727,6 +752,31 @@ def convertElPointsToCoords(elements, px_per_m):
         points = element['points']
         element['points'] = convert_canvas_points_to_fds(points, px_per_m)
     return elements
+
+
+def transform_zone_config(zone_config, origin, px_per_m, max_y):
+    """Transform zone_config polygon points from canvas pixels to FDS metres.
+
+    Mirrors makeElementsRelativeToOrigin -> convertElPointsToCoords -> Y-flip
+    without mutating the caller's zone_config dict.
+    """
+    if not zone_config:
+        return {}
+    transformed = {}
+    for el_id, config in zone_config.items():
+        cfg_copy = dict(config)
+        pts = config.get("points")
+        if pts:
+            new_pts = []
+            for p in pts:
+                px = p["x"] if isinstance(p, dict) else p[0]
+                py = p["y"] if isinstance(p, dict) else p[1]
+                fx = (px - origin[0]) / px_per_m
+                fy = round(max_y - (py - origin[1]) / px_per_m, 5)
+                new_pts.append({"x": fx, "y": fy})
+            cfg_copy["points"] = new_pts
+        transformed[el_id] = cfg_copy
+    return transformed
 
 def fire_surface(hrr_kw, fire_area, is_steady_state=False):
     if not is_steady_state:
@@ -1012,10 +1062,10 @@ def create_inlet_opening(inlet_element, config, z, wall_height, wall_thickness, 
     # HOLE cuts through the wall, centered on inlet midpoint
     if dx > dy:
         # Horizontal inlet: width along X, depth through wall in Y
-        hole_xb = f"{round(mid_x - half_w, 2)},{round(mid_x + half_w, 2)},{round(mid_y - 0.2, 2)},{round(mid_y + 0.2, 2)},{hole_z1},{hole_z2}"
+        hole_xb = _xb(round(mid_x - half_w, 2), round(mid_x + half_w, 2), round(mid_y - 0.2, 2), round(mid_y + 0.2, 2), hole_z1, hole_z2)
     else:
         # Vertical inlet: width along Y, depth through wall in X
-        hole_xb = f"{round(mid_x - 0.2, 2)},{round(mid_x + 0.2, 2)},{round(mid_y - half_w, 2)},{round(mid_y + half_w, 2)},{hole_z1},{hole_z2}"
+        hole_xb = _xb(round(mid_x - 0.2, 2), round(mid_x + 0.2, 2), round(mid_y - half_w, 2), round(mid_y + half_w, 2), hole_z1, hole_z2)
 
     return [f"&HOLE ID='Inlet Opening {inlet_number}', XB={hole_xb}/"]
 
@@ -1633,6 +1683,9 @@ def testFunction(elements, z, wall_height, wall_thickness, stair_height, px_per_
         for p in el["points"]:
             p["y"] = round(max_y - p["y"], 5)
 
+    # Transform zone_config polygon points into the same FDS metre frame
+    zone_config = transform_zone_config(zone_config, origin, px_per_m, max_y)
+
     # 2a. Align meshes — snap abutting boundaries so no gaps (EXE prep_mesh_data pattern)
     elements = align_meshes(elements, cell_size)
 
@@ -1678,7 +1731,8 @@ def testFunction(elements, z, wall_height, wall_thickness, stair_height, px_per_
         should_leak = (role == "leakage") or (has_role and config.get("enabled") is not False)
         if should_leak:
             seal = config.get("sealType", None) or config.get("doorType", "non-smoke-sealed")
-            leakage_lines = generate_door_leakage_vents(door, door_index=idx, z=z, door_height=2.1, cell_size=0.1, seal_type=seal, wall_thickness=wall_thickness)
+            flip_side = bool(config.get("flipSide", False))
+            leakage_lines = generate_door_leakage_vents(door, door_index=idx, z=z, door_height=2.1, cell_size=0.1, seal_type=seal, wall_thickness=wall_thickness, flip_side=flip_side)
             fds_array = add_array_to_fds_array(leakage_lines, fds_array)
 
     # 7. Fire obstruction & surface

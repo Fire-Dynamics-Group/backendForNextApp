@@ -976,3 +976,138 @@ class TestInferSensorZoneName:
         lines = generate_corridor_sensor_devcs(elements, z=0.0, sensor_heights=[2.0], zone_config=zone_config)
         assert any("ID='lobby_temp_1'" in l for l in lines)
         assert any("ID='stair_temp_1'" in l for l in lines)
+
+class TestDoorLeakageFlipSide:
+    """Single-side leakage vent defaults and flip_side across wall_thickness."""
+
+    @staticmethod
+    def _parse_xb(line):
+        xb_raw = line.split("XB=")[1].split(",")[0:6]
+        return [float(v.strip()) for v in xb_raw]
+
+    def test_horizontal_door_default_and_flipped_y_face(self):
+        door = {"id": 1, "comments": "door", "points": [{"x": 1.0, "y": 4.0}, {"x": 2.0, "y": 4.0}]}
+        default_lines = generate_door_leakage_vents(door, door_index=0, z=0.0, wall_thickness=0.2, flip_side=False)
+        flipped_lines = generate_door_leakage_vents(door, door_index=0, z=0.0, wall_thickness=0.2, flip_side=True)
+        _, _, y1_def, y2_def, _, _ = self._parse_xb(default_lines[0])
+        _, _, y1_flp, y2_flp, _, _ = self._parse_xb(flipped_lines[0])
+        assert y1_def == y2_def == 4.0
+        assert y1_flp == y2_flp == 3.8
+
+    def test_vertical_door_default_and_flipped_x_face(self):
+        door = {"id": 2, "comments": "door", "points": [{"x": 5.0, "y": 1.0}, {"x": 5.0, "y": 2.0}]}
+        default_lines = generate_door_leakage_vents(door, door_index=1, z=0.0, wall_thickness=0.2, flip_side=False)
+        flipped_lines = generate_door_leakage_vents(door, door_index=1, z=0.0, wall_thickness=0.2, flip_side=True)
+        x1_def, x2_def, _, _, _, _ = self._parse_xb(default_lines[0])
+        x1_flp, x2_flp, _, _, _, _ = self._parse_xb(flipped_lines[0])
+        assert x1_def == x2_def == 5.0
+        assert x1_flp == x2_flp == 5.2
+
+    def test_reversed_draw_order_with_flip_side_has_ordered_xb(self):
+        door_h = {"id": 3, "comments": "door", "points": [{"x": 5.0, "y": 4.0}, {"x": 4.0, "y": 4.0}]}
+        h_lines = generate_door_leakage_vents(door_h, door_index=0, z=0.0, wall_thickness=0.2, flip_side=True)
+        x1, x2, y1, y2, z1, z2 = self._parse_xb(h_lines[0])
+        assert x1 <= x2 and y1 <= y2 and z1 <= z2
+        assert x1 == 4.0 and x2 == 5.0 and y1 == y2 == 3.8
+
+        door_v = {"id": 4, "comments": "door", "points": [{"x": 5.0, "y": 6.0}, {"x": 5.0, "y": 5.0}]}
+        v_lines = generate_door_leakage_vents(door_v, door_index=1, z=0.0, wall_thickness=0.2, flip_side=True)
+        vx1, vx2, vy1, vy2, vz1, vz2 = self._parse_xb(v_lines[0])
+        assert vx1 <= vx2 and vy1 <= vy2 and vz1 <= vz2
+        assert vx1 == vx2 == 5.2 and vy1 == 5.0 and vy2 == 6.0
+
+class TestOrderedXbBounds:
+    """Issue #94: reversed draw direction must never produce inverted XB records."""
+
+    @staticmethod
+    def _parse_xb(line):
+        xb_raw = line.split("XB")[1].lstrip(" =").split("/")[0].split(", CTRL_ID")[0].split(", RGB")[0]
+        return [float(v.strip()) for v in xb_raw.split(",")[:6]]
+
+    def test_door_hole_drawn_right_to_left_has_ordered_xb(self):
+        from fds import add_door_holes_to_fds
+        elements = [
+            {"id": 1, "comments": "door", "points": [{"x": 5.0, "y": 2.0}, {"x": 4.0, "y": 2.0}]}
+        ]
+        lines = add_door_holes_to_fds(elements, z=0.0, wall_height=2.7, wall_thickness=0.2,
+                                      fds_array=[], door_roles={"1": "apartment"})
+        x1, x2, y1, y2, z1, z2 = self._parse_xb(lines[0])
+        assert x1 <= x2 and y1 <= y2 and z1 <= z2, f"Inverted XB: {lines[0]}"
+
+    def test_door_hole_z_is_flush_with_floor(self):
+        from fds import add_door_holes_to_fds
+        elements = [
+            {"id": 6, "comments": "door", "points": [{"x": 1.0, "y": 2.0}, {"x": 2.0, "y": 2.0}]}
+        ]
+        lines = add_door_holes_to_fds(elements, z=6.9, wall_height=2.7, wall_thickness=0.2,
+                                      fds_array=[], door_roles={"6": "apartment"})
+        _, _, _, _, z1, z2 = self._parse_xb(lines[0])
+        assert z1 == 6.9
+        assert z2 == 9.0
+
+    def test_door_hole_drawn_top_to_bottom_has_ordered_xb(self):
+        from fds import add_door_holes_to_fds
+        elements = [
+            {"id": 2, "comments": "door", "points": [{"x": 3.0, "y": 6.0}, {"x": 3.0, "y": 5.0}]}
+        ]
+        lines = add_door_holes_to_fds(elements, z=0.0, wall_height=2.7, wall_thickness=0.2,
+                                      fds_array=[], door_roles={"2": "always_open"})
+        x1, x2, y1, y2, z1, z2 = self._parse_xb(lines[0])
+        assert x1 <= x2 and y1 <= y2 and z1 <= z2, f"Inverted XB: {lines[0]}"
+
+    def test_door_hole_z_is_flush_with_floor(self):
+        from fds import add_door_holes_to_fds
+        elements = [
+            {"id": 6, "comments": "door", "points": [{"x": 1.0, "y": 2.0}, {"x": 2.0, "y": 2.0}]}
+        ]
+        lines = add_door_holes_to_fds(elements, z=6.9, wall_height=2.7, wall_thickness=0.2,
+                                      fds_array=[], door_roles={"6": "apartment"})
+        _, _, _, _, z1, z2 = self._parse_xb(lines[0])
+        assert z1 == 6.9
+        assert z2 == 9.0
+
+    def test_leakage_vent_drawn_reversed_has_ordered_xb(self):
+        from fds import generate_door_leakage_vents
+        door_x_rev = {"id": 3, "comments": "door", "points": [{"x": 5.0, "y": 2.0}, {"x": 4.0, "y": 2.0}]}
+        lines_x = generate_door_leakage_vents(door_x_rev, door_index=0, z=0.0)
+        vent_x = [l for l in lines_x if l.startswith("&VENT")][0]
+        x1, x2, y1, y2, z1, z2 = self._parse_xb(vent_x)
+        assert x1 <= x2 and y1 <= y2 and z1 <= z2, f"Inverted XB: {vent_x}"
+
+        door_y_rev = {"id": 4, "comments": "door", "points": [{"x": 3.0, "y": 6.0}, {"x": 3.0, "y": 5.0}]}
+        lines_y = generate_door_leakage_vents(door_y_rev, door_index=1, z=0.0)
+        vent_y = [l for l in lines_y if l.startswith("&VENT")][0]
+        x1, x2, y1, y2, z1, z2 = self._parse_xb(vent_y)
+        assert x1 <= x2 and y1 <= y2 and z1 <= z2, f"Inverted XB: {vent_y}"
+
+    def test_inlet_opening_drawn_reversed_has_ordered_xb(self):
+        from fds import create_inlet_opening
+        inlet = {"id": 5, "comments": "inlet", "points": [{"x": 5.0, "y": 2.0}, {"x": 4.0, "y": 2.0}]}
+        lines = create_inlet_opening(inlet, config={}, z=0.0, wall_height=2.7, wall_thickness=0.2)
+        x1, x2, y1, y2, z1, z2 = self._parse_xb(lines[0])
+        assert x1 <= x2 and y1 <= y2 and z1 <= z2, f"Inverted XB: {lines[0]}"
+
+    def test_door_hole_z_is_flush_with_floor(self):
+        from fds import add_door_holes_to_fds
+        elements = [
+            {"id": 6, "comments": "door", "points": [{"x": 1.0, "y": 2.0}, {"x": 2.0, "y": 2.0}]}
+        ]
+        lines = add_door_holes_to_fds(elements, z=6.9, wall_height=2.7, wall_thickness=0.2,
+                                      fds_array=[], door_roles={"6": "apartment"})
+        _, _, _, _, z1, z2 = self._parse_xb(lines[0])
+        assert z1 == 6.9
+        assert z2 == 9.0
+
+class TestNonOrthogonalWalls:
+    """Issue #93: slightly angled or diagonal walls must not be dropped."""
+
+    def test_angled_wall_segment_generates_obstructions(self):
+        from fds import points_to_fds_wall_points
+        pts = [{"x": 0.0, "y": 0.0}, {"x": 2.0, "y": 1.0}]
+        walls = points_to_fds_wall_points(pts, wall_thickness=0.2, px_per_m=30.0,
+                                          comments="obstruction", z=0.0, wall_height=2.7)
+        assert len(walls) >= 1
+        assert min(w[0] for w in walls) <= 0.0
+        assert max(w[1] for w in walls) >= 2.0
+        assert min(w[2] for w in walls) <= 0.0
+        assert max(w[3] for w in walls) >= 1.0
