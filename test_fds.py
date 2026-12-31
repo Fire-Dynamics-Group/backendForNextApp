@@ -956,6 +956,45 @@ class TestFDSOutputValidation:
         assert any("&SPEC" in l for l in self.lines)
 
 
+class TestDoorLeakageFlipSide:
+    """Single-side leakage vent defaults and flip_side across wall_thickness."""
+
+    @staticmethod
+    def _parse_xb(line):
+        xb_raw = line.split("XB=")[1].split(",")[0:6]
+        return [float(v.strip()) for v in xb_raw]
+
+    def test_horizontal_door_default_and_flipped_y_face(self):
+        door = {"id": 1, "comments": "door", "points": [{"x": 1.0, "y": 4.0}, {"x": 2.0, "y": 4.0}]}
+        default_lines = generate_door_leakage_vents(door, door_index=0, z=0.0, wall_thickness=0.2, flip_side=False)
+        flipped_lines = generate_door_leakage_vents(door, door_index=0, z=0.0, wall_thickness=0.2, flip_side=True)
+        _, _, y1_def, y2_def, _, _ = self._parse_xb(default_lines[0])
+        _, _, y1_flp, y2_flp, _, _ = self._parse_xb(flipped_lines[0])
+        assert y1_def == y2_def == 4.0
+        assert y1_flp == y2_flp == 3.8
+
+    def test_vertical_door_default_and_flipped_x_face(self):
+        door = {"id": 2, "comments": "door", "points": [{"x": 5.0, "y": 1.0}, {"x": 5.0, "y": 2.0}]}
+        default_lines = generate_door_leakage_vents(door, door_index=1, z=0.0, wall_thickness=0.2, flip_side=False)
+        flipped_lines = generate_door_leakage_vents(door, door_index=1, z=0.0, wall_thickness=0.2, flip_side=True)
+        x1_def, x2_def, _, _, _, _ = self._parse_xb(default_lines[0])
+        x1_flp, x2_flp, _, _, _, _ = self._parse_xb(flipped_lines[0])
+        assert x1_def == x2_def == 5.0
+        assert x1_flp == x2_flp == 5.2
+
+    def test_reversed_draw_order_with_flip_side_has_ordered_xb(self):
+        door_h = {"id": 3, "comments": "door", "points": [{"x": 5.0, "y": 4.0}, {"x": 4.0, "y": 4.0}]}
+        h_lines = generate_door_leakage_vents(door_h, door_index=0, z=0.0, wall_thickness=0.2, flip_side=True)
+        x1, x2, y1, y2, z1, z2 = self._parse_xb(h_lines[0])
+        assert x1 <= x2 and y1 <= y2 and z1 <= z2
+        assert x1 == 4.0 and x2 == 5.0 and y1 == y2 == 3.8
+
+        door_v = {"id": 4, "comments": "door", "points": [{"x": 5.0, "y": 6.0}, {"x": 5.0, "y": 5.0}]}
+        v_lines = generate_door_leakage_vents(door_v, door_index=1, z=0.0, wall_thickness=0.2, flip_side=True)
+        vx1, vx2, vy1, vy2, vz1, vz2 = self._parse_xb(v_lines[0])
+        assert vx1 <= vx2 and vy1 <= vy2 and vz1 <= vz2
+        assert vx1 == vx2 == 5.2 and vy1 == 5.0 and vy2 == 6.0
+
 class TestOrderedXbBounds:
     """Issue #94: reversed draw direction must never produce inverted XB records."""
 
