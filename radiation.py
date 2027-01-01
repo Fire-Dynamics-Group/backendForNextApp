@@ -4,7 +4,7 @@
 # LATER: image to be sent from frontend & inserted into word doc
 import io
 from pathlib import Path
-from docxtpl import DocxTemplate
+from docform import DocxTemplate
 from docx import Document
 from docx.shared import Pt, RGBColor
 from constants import font_name_light

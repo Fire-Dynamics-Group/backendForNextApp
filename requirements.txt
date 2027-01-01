@@ -4,7 +4,7 @@ numpy
 pandas
 matplotlib
 scipy
-docxtpl
+docform>=1.1.0
 docx-mailmerge2
 python-docx
 sqlalchemy[asyncio]
